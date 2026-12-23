@@ -58,7 +58,7 @@ fn fight_row(state: &State, k: &Kit, fight: &FightItem) -> El {
         .help("Ctrl 點：加選或取消　Shift 點：選一段")
         .child(text(fight.name.as_str()).font(k.ty.text_small).color(color).shrink().truncate());
     if fight.enemy_count > 1 {
-        line = line.child(label(k, format!("+{}", fight.enemy_count)));
+        line = line.child(label(k, format!("+{}", fight.enemy_count - 1)));
     }
     if live {
         line = line.child(text("進行中").font(k.ty.text_xsmall).color(parts::you()));
