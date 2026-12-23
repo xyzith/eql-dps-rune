@@ -1,0 +1,84 @@
+//! Draws `State`. Nothing here computes game numbers.
+
+mod fights;
+mod lists;
+mod map;
+mod parts;
+mod person;
+mod status;
+
+use rune::{col, el, row, Cursor, Cx, Drag, El, Phase, Tx};
+use rune_kit::Kit;
+
+use crate::columns::{Col, SPLITTER};
+use crate::state::State;
+
+/// A hand moves the mouse this far within a click.
+const CLICK_SLOP: f32 = 4.0;
+
+pub fn window(state: &State, cx: &mut Cx<State>) -> El {
+    let k = Kit::neutral(true);
+    // Dropdown and drawer, drawn over everything else.
+    let mut layer = Vec::new();
+    let status = status::bar(state, &k, &mut layer);
+    map::drawer(state, &k, cx, &mut layer);
+    col()
+        .key("root")
+        .w_full()
+        .h_full()
+        .fill(k.c.bg_base.alpha(f32::from(state.look.opacity) / 100.0))
+        .child(status)
+        .child(columns(state, &k, cx.window_width()))
+        .children(layer)
+}
+
+fn columns(state: &State, k: &Kit, window: f32) -> El {
+    let mut body = row().w_full().grow(1.0).min_h(0.0);
+    let mut left = None;
+    for (col, width) in state.look.columns.widths(window) {
+        if let Some(left) = left {
+            body = body.child(splitter(k, left, col, window));
+        }
+        let content = match col {
+            Col::Fights => fights::column(state, k),
+            Col::Lists => lists::column(state, k),
+            Col::Person => person::column(state, k, width),
+        };
+        body = body.child(content.key(format!("col-{}", col.id())).w(width).h_full().clip_x());
+        left = Some(col);
+    }
+    body
+}
+
+/// Drag to move the edge between two columns, double-click for the default widths.
+fn splitter(k: &Kit, left: Col, right: Col, window: f32) -> El {
+    el().key(format!("split-{}-{}", left.id(), right.id()))
+        .w(SPLITTER)
+        .h_full()
+        .center()
+        .cursor(Cursor::ResizeColumn)
+        .hover_fill(k.c.hover)
+        .help("拖曳調整寬度，雙擊恢復預設")
+        .child(el().w(1.0).h_full().fill(k.c.border_muted))
+        .on_drag(move |state: &mut State, drag: &mut Drag, tx: &mut Tx| {
+            tx.instant();
+            let columns = &mut state.look.columns;
+            match drag.phase {
+                // Kept for the whole gesture: the travel counts from here.
+                Phase::Down => {
+                    let start = columns.widths(window).into_iter().find(|(col, _)| *col == left);
+                    drag.data = start.map_or(0.0, |(_, width)| width);
+                }
+                Phase::Up if drag.cancelled() => columns.resize(left, right, drag.data, window),
+                Phase::Up if drag.clicks == 2 && drag.dx.abs() <= CLICK_SLOP => state.restore_columns(),
+                Phase::Move | Phase::Up => {
+                    if drag.dx != 0.0 {
+                        columns.resize(left, right, drag.data + drag.dx, window);
+                    }
+                    if drag.phase == Phase::Up {
+                        state.save_look();
+                    }
+                }
+            }
+        })
+}

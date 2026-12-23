@@ -11,9 +11,21 @@ EverQuest Legends 的傷害統計（Rune 視窗 + Rust 核心）。只出 Window
 - `crates/eql-log`：讀檔（`Tail`）、行首時間、找 log、`Hub` 和 `LogPlugin`。只讀一次檔，再把每一行分給各外掛。不放遊戲規則。
 - `crates/eql-core`：戰鬥外掛 `Dps`，負責解析、算場次、產生畫面資料。資料流是 `Hub::poll` → `Dps::lines` → `Session::push_line` → `Meter::ui` → `snapshot::view`。開檔時的戰鬥掃描在 `scan.rs`。`Meter` 是 `Hub` 加上 `Dps`，其他外掛透過 `open_path_with` / `poll_with` 一起收行。畫面要多一個數字：在 `snapshot.rs` 算好，app 不重算。
 - `plugins/eql-chat`：聊天外掛 `Chat`，負責公會和隊伍頻道的解析，以及雙向翻譯。翻譯靠這台電腦上的 llama-server（只准 `127.0.0.1` / `localhost`）。頻道格式集中在 `parse.rs` 的 `OTHERS` / `MINE` 兩張表。整個專案只有這個 crate 會連網。
-- `app`：Rune 視窗，套件和執行檔都叫 `eql-dps`。`src/lib.rs` 的 `app()` 組好 `rune::App`，`main.rs` 只負責 `run()`，測試用同一個 `app()`。目前是空視窗，還沒接上面三個 crate。
+- `app`：Rune 視窗，套件和執行檔都叫 `eql-dps`，元件和顏色用 `rune-kit` 的深色主題。`src/lib.rs` 的 `app()` 組好 `rune::App`，`main.rs` 只負責 `run()`；測試用 `app_with(Options)`，把設定目錄和 log 目錄指到暫存資料夾。
+  - `reader.rs`：讀 log 的執行緒。畫面用 `try_meter()` 拿數字，拿不到就先留著舊的，不等它。
+  - `state.rs`：畫面的狀態和所有操作，每秒更新一次。選取規則在 `picks.rs`，欄寬在 `columns.rs`。
+  - `view/`：只負責畫，一欄一個檔。
+  - `settings.rs`：設定檔。
 
 `crates/` 和 `plugins/` 不得依賴 Rune。
+
+## 設定目錄只放哪些檔
+
+`%APPDATA%\dev.eql.dps`（和 eql-dps 同一個），壞掉或不見就用預設值：
+
+- `log-path.txt`：正在看的 log。
+- `always-on-top.txt`：最上層，`1` 或 `0`。
+- `look.json`：只放外觀，也就是背景不透明度、欄寬、欄位開關。
 
 ## 不要做
 
@@ -29,7 +41,7 @@ EverQuest Legends 的傷害統計（Rune 視窗 + Rust 核心）。只出 Window
 
 Rune 是 pre-release，用 git 依賴釘住 `dev` 的一個 rev（`app/Cargo.toml`）。`Cargo.lock` 要進 git。換版本時：
 
-1. 改 `app/Cargo.toml` 的 `rev`。所有 Rune 套件（例如以後加的 `rune-kit`）用同一個網址和同一個 `rev`，不然 cargo 會編兩份 Rune。
+1. 改 `app/Cargo.toml` 的 `rev`。所有 Rune 套件（`rune`、`rune-kit`）用同一個網址和同一個 `rev`，不然 cargo 會編兩份 Rune。
 2. `rust-toolchain.toml` 的 `channel` 改成那個 rev 的 `rust-toolchain.toml` 寫的版本。
 3. 看 Rune 的 `CHANGELOG.md`，跑 `cargo test --workspace`，把 `Cargo.lock` 一起 commit。
 
@@ -59,7 +71,8 @@ Windows 的 socket 是 named pipe：`\\.\pipe\eql-dps`。只要看畫面長怎�
 app 的測試不開視窗，用 Rune 的 headless runtime：
 
 ```rust
-let mut rt = eql_dps::app().headless_runtime((960.0, 600.0), rune::Env::default());
+let options = eql_dps::Options { config_dir, log_dir }; // 暫存資料夾
+let mut rt = eql_dps::app_with(options).headless_runtime((960.0, 600.0), rune::Env::default());
 rt.frame(0.0); // 畫第一個 frame
 let tree = rt.accessibility_json(); // 根節點是視窗，名字就是標題；畫面上的東西在 children
 ```

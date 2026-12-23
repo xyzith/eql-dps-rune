@@ -1,30 +1,59 @@
-//! The EQL DPS window. `app()` is what `main` runs and what tests drive without a window.
+//! The EQL DPS window. `app()` is what `main` runs; tests build the same app with `app_with` and
+//! drive it without a window.
 
 #![forbid(unsafe_code)]
 
-use rune::tok::{self, type_};
-use rune::{col, text, App, AppSpec, Cx, El};
+mod columns;
+mod picks;
+mod reader;
+mod settings;
+mod state;
+mod view;
+
+use std::path::PathBuf;
+use std::time::Duration;
+
+use eql_core::logs::DEFAULT_LOG_DIR;
+use rune::{App, AppSpec, WindowOptions};
+
+use crate::settings::Settings;
+pub use crate::state::State;
 
 const TITLE: &str = "EQL DPS";
-const SIZE: (f32, f32) = (960.0, 600.0);
+const SIZE: (f32, f32) = (1100.0, 720.0);
+const MIN_SIZE: (f32, f32) = (480.0, 320.0);
+/// Traditional Chinese first: left to itself, Windows picks the font of its display language.
+const SANS: &str = r#"Inter, "Microsoft JhengHei UI", "Noto Sans CJK TC""#;
 
-#[derive(Default)]
-pub struct State;
-
-pub fn app() -> App<State> {
-    App::new(AppSpec::new(TITLE, SIZE, State::default, view))
-        // Rune keeps compiled GPU pipelines on disk by default; this app writes no files.
-        .pipeline_cache(false)
+/// Where the app keeps its settings and looks for logs. Tests point both at a temp folder.
+pub struct Options {
+    pub config_dir: PathBuf,
+    pub log_dir: PathBuf,
 }
 
-fn view(_: &State, cx: &mut Cx<State>) -> El {
-    let theme = tok::theme(cx.system_dark());
-    col()
-        .w_full()
-        .h_full()
-        .center()
-        .gap(12.0)
-        .fill(theme.bg)
-        .child(text(TITLE).font(type_::TITLE).color(theme.text))
-        .child(text("還沒接上 log").font(type_::BODY).color(theme.text_secondary))
+pub fn app() -> App<State> {
+    app_with(Options { config_dir: Settings::default_dir(), log_dir: PathBuf::from(DEFAULT_LOG_DIR) })
+}
+
+pub fn app_with(options: Options) -> App<State> {
+    let settings = Settings::new(options.config_dir);
+    let on_top = state::OnTop::new(settings.on_top());
+    let pin = on_top.clone();
+    let mut window = WindowOptions::default();
+    window.always_on_top = on_top.is_on();
+    let mut spec = AppSpec::without_init(TITLE, SIZE, view::window);
+    spec.min_size = Some(MIN_SIZE);
+    spec.families = (SANS, spec.families.1);
+    spec.setup = Some(State::setup);
+    spec.poll = Some(State::poll);
+    App::new(spec)
+        .window_options(window)
+        // The background's own alpha is what the opacity slider sets.
+        .transparent(true)
+        .on_window(move |window| pin.attach(window))
+        .init(move || State::new(settings, options.log_dir, on_top))
+        // A screenshot (`--snap --settle`) waits for the log.
+        .settle_ready(Duration::from_secs(10), State::has_read)
+        // Rune writes compiled pipelines to disk by default; this app keeps nothing there.
+        .pipeline_cache(false)
 }
