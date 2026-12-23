@@ -1,0 +1,12 @@
+[package]
+name = "eql-installer"
+version = "0.1.0"
+edition = "2021"
+publish = false
+
+# Holds no code: the installer is `eql-dps.nsi` and `../rebuild.ps1`. This package is here so
+# `cargo test` runs `tests/`, which builds and runs the installer on Windows through WSL.
+[dependencies]
+
+[dev-dependencies]
+serde_json = "1"

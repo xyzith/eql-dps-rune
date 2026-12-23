@@ -17,6 +17,7 @@ EverQuest Legends 的傷害統計（Rune 視窗 + Rust 核心）。只出 Window
   - `state.rs`：畫面的狀態和所有操作，每秒更新一次。選取規則在 `picks.rs`，欄寬在 `columns.rs`。
   - `view/`：只負責畫，一欄一個檔。
   - `settings.rs`：設定檔。
+- `installer`：Windows 安裝檔的 NSIS 腳本和設定；同名的 Rust 套件沒有程式，只用來跑它的測試。
 
 `crates/` 和 `plugins/` 不得依賴 Rune。
 
@@ -68,9 +69,20 @@ rune inspect --socket /tmp/eql-dps.sock tree
 
 Windows 的 socket 是 named pipe：`\\.\pipe\eql-dps`。只要看畫面長怎樣：`cargo run -- --snap out.png --settle`，不用開視窗。
 
+## 安裝檔（Windows）
+
+在 Windows 上跑根目錄的 `rebuild.ps1`：下載並核對 llama.cpp 和 NSIS、release 編譯、安裝、重開。`-BuildOnly` 只編出 `target\installer\*-setup.exe`；`-Chat on|off|keep` 改聊天翻譯的選擇，預設沿用。
+
+- `installer/bundle.json`：產品名稱、設定目錄的 id，以及兩個下載檔的網址和 sha256（換版本時一起改）。id 要和 `app/src/settings.rs` 的 `FOLDER` 一樣（有測試核對）。`rebuild.ps1` 和 `eql-dps.nsi` 不要寫死名稱和 id，測試靠它換成假的產品。
+- `installer/eql-dps.nsi`：和舊的 Tauri 版用同一個名稱、資料夾和解除安裝登錄機碼，所以直接裝在它上面。上次有沒有選聊天翻譯，看安裝目錄有沒有 `llama\llama-server.exe`。安裝和更新都不刪設定與模型，只有解除安裝勾了「刪除 app 資料」（安靜模式用 `/DATA=1`）才刪。
+- 正在跑的 app 由安裝檔關掉，只關安裝目錄裡的，用 `cargo run` 開的不受影響。
+- 含中文的 `rebuild.ps1` 要保留 UTF-8 BOM，不然 Windows PowerShell 會讀錯。
+
+`installer/tests/` 從 WSL 叫 Windows 真的編、真的裝，用測試專用的產品名稱，結束後清掉，不碰已經裝好的 EQL DPS。沒有 Windows 的機器（例如 Agent）上會標成略過。
+
 ## 測試
 
-在 Linux 上跑 `cargo test --workspace`，不需要顯示器。第一次要編 Rune，約兩分鐘。
+在 Linux 上跑 `cargo test --workspace`，不需要顯示器（`installer` 的測試要在 WSL 上才會跑）。第一次要編 Rune，約兩分鐘。
 
 app 的測試不開視窗，用 Rune 的 headless runtime：
 
@@ -87,6 +99,6 @@ Windows 專用的程式可以在 Linux 上做型別檢查：`rustup target add x
 
 ## navihub 工單
 
-- `.navihub/test-unit` 跑整個 workspace 的 `cargo test`；`.navihub/test-e2e` 只跑整合測試檔（`crates/*/tests/*.rs`、`plugins/*/tests/*.rs`、`app/tests/*.rs`）。兩支都經過 `.navihub/cargo-tap` 轉成 TAP。
+- `.navihub/test-unit` 跑整個 workspace 的 `cargo test`；`.navihub/test-e2e` 只跑整合測試檔（`crates/*/tests/*.rs`、`plugins/*/tests/*.rs`、`app/tests/*.rs`、`installer/tests/*.rs`）。兩支都經過 `.navihub/cargo-tap` 轉成 TAP。
 - 工單的驗收標準寫在測試函式名稱裡，用 `nh<N>_ac<M>`（例如 `fn toggle_persists_nh42_ac1()`），`cargo-tap` 會把它轉成 `[NH-42 AC1]`。
-- 新的 e2e 測試一律開新檔 `nh<N>_<主題>.rs`，放在它測的那個 crate 的 `tests/`：畫面放 `app/tests/`，戰鬥放 `crates/eql-core/tests/`，讀檔放 `crates/eql-log/tests/`，聊天放 `plugins/eql-chat/tests/`。不要加進已經有的測試檔。不需要畫面的測試不要放 `app/`，免得要先編 Rune。
+- 新的 e2e 測試一律開新檔 `nh<N>_<主題>.rs`，放在它測的那個 crate 的 `tests/`：畫面放 `app/tests/`，戰鬥放 `crates/eql-core/tests/`，讀檔放 `crates/eql-log/tests/`，聊天放 `plugins/eql-chat/tests/`，安裝檔放 `installer/tests/`。不要加進已經有的測試檔。不需要畫面的測試不要放 `app/`，免得要先編 Rune。

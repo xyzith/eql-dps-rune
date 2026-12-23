@@ -73,6 +73,7 @@ fn e2e_files_on_disk() -> Vec<String> {
     let root = repo_root();
     let mut found = Vec::new();
     tests_of(&root, "app", &mut found);
+    tests_of(&root, "installer", &mut found);
     for group in ["crates", "plugins"] {
         for entry in std::fs::read_dir(root.join(group)).into_iter().flatten() {
             let name = entry.unwrap().file_name().into_string().unwrap();

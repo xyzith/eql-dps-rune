@@ -1,5 +1,5 @@
 [workspace]
-members = ["crates/eql-log", "crates/eql-core", "plugins/eql-chat", "app"]
+members = ["crates/eql-log", "crates/eql-core", "plugins/eql-chat", "app", "installer"]
 resolver = "2"
 
 # Rune is large: no debug info for dependencies keeps a fresh checkout's build short and small.

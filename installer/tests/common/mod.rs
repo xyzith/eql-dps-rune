@@ -1,0 +1,600 @@
+//! Drives `rebuild.ps1` and the real NSIS installer on Windows, through WSL.
+//!
+//! Safety: the owner's real EQL DPS is installed on the same Windows. Each `Lab` has its own
+//! product name and bundle id, refuses to run anything without them, and cleans up only them.
+
+use std::collections::BTreeMap;
+use std::fs::{self, File};
+use std::path::{Path, PathBuf};
+use std::process::{Command, Stdio};
+use std::sync::atomic::{AtomicU32, Ordering};
+use std::sync::OnceLock;
+use std::time::{Duration, Instant};
+
+use serde_json::{json, Value};
+
+const POWERSHELL: &str = "/mnt/c/Windows/System32/WindowsPowerShell/v1.0/powershell.exe";
+const NAME_PREFIX: &str = "EQL DPS Test ";
+const ID_PREFIX: &str = "dev.eql.dps.test-";
+const ROOT_PREFIX: &str = "eql-dps-nh190-";
+const UNINSTALL: &str = r"HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall";
+/// Tauri's own key; the new installer does not write it.
+const TAURI: &str = r"HKCU:\Software\eql";
+
+static NEXT: AtomicU32 = AtomicU32::new(1);
+
+fn unique() -> String {
+    format!("{}-{:02}", std::process::id(), NEXT.fetch_add(1, Ordering::Relaxed))
+}
+
+// ---- Windows basics ----
+
+/// A path under `/mnt/<drive>`, as Windows writes it.
+pub fn win(path: &Path) -> String {
+    let rest = path.to_str().unwrap().strip_prefix("/mnt/").expect("a path under /mnt");
+    let (drive, rest) = rest.split_once('/').unwrap();
+    format!(r"{}:\{}", drive.to_uppercase(), rest.replace('/', r"\"))
+}
+
+fn from_win(path: &str) -> PathBuf {
+    let (drive, rest) = path.split_once(r":\").unwrap_or_else(|| panic!("not a drive path: {path}"));
+    Path::new("/mnt").join(drive.to_lowercase()).join(rest.replace('\\', "/"))
+}
+
+/// A PowerShell string literal.
+fn q(text: &str) -> String {
+    format!("'{}'", text.replace('\'', "''"))
+}
+
+#[derive(Debug)]
+pub struct Out {
+    pub ok: bool,
+    pub text: String,
+}
+
+/// Runs a PowerShell script (no double quotes in it). The output goes to a file, not a pipe: an
+/// app it starts could hold a pipe open.
+fn try_ps(script: &str, limit: Duration) -> Result<Out, String> {
+    assert!(!script.contains('"'), "double quotes do not survive the command line: {script}");
+    let log = Path::new(env!("CARGO_TARGET_TMPDIR")).join(format!("ps-{}.log", unique()));
+    let file = File::create(&log).map_err(|e| e.to_string())?;
+    let mut child = Command::new(POWERSHELL)
+        .args(["-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-Command", script])
+        .current_dir("/mnt/c/")
+        .stdin(Stdio::null())
+        .stderr(file.try_clone().map_err(|e| e.to_string())?)
+        .stdout(file)
+        .spawn()
+        .map_err(|e| format!("Windows is not reachable: these tests need WSL on Windows ({POWERSHELL}: {e})"))?;
+    let end = Instant::now() + limit;
+    let status = loop {
+        match child.try_wait().map_err(|e| e.to_string())? {
+            Some(status) => break Some(status),
+            None if Instant::now() > end => {
+                let _ = child.kill();
+                let _ = child.wait();
+                break None;
+            }
+            None => std::thread::sleep(Duration::from_millis(50)),
+        }
+    };
+    let text = String::from_utf8_lossy(&fs::read(&log).unwrap_or_default()).replace('\r', "");
+    let _ = fs::remove_file(&log);
+    match status {
+        Some(status) => Ok(Out { ok: status.success(), text }),
+        None => Err(format!("still running after {limit:?}: {script}\n{text}")),
+    }
+}
+
+/// Runs a helper script that must succeed; gives back its output.
+fn ps(script: &str) -> String {
+    let script = format!("$ErrorActionPreference = 'Stop'; {script}");
+    let out = try_ps(&script, Duration::from_secs(60)).unwrap_or_else(|e| panic!("{e}"));
+    assert!(out.ok, "PowerShell failed: {script}\n{}", out.text);
+    out.text.trim().to_string()
+}
+
+pub fn wait_until(what: &str, limit: Duration, mut done: impl FnMut() -> bool) {
+    let end = Instant::now() + limit;
+    while !done() {
+        assert!(Instant::now() < end, "waited {limit:?} for: {what}");
+        std::thread::sleep(Duration::from_millis(200));
+    }
+}
+
+struct Folders {
+    local: PathBuf,
+    roaming: PathBuf,
+    programs: PathBuf,
+}
+
+fn folders() -> &'static Folders {
+    static FOLDERS: OnceLock<Folders> = OnceLock::new();
+    FOLDERS.get_or_init(|| {
+        let text = ps("$env:LOCALAPPDATA; $env:APPDATA; [Environment]::GetFolderPath('Programs')");
+        let lines: Vec<PathBuf> = text.lines().map(from_win).collect();
+        let [local, roaming, programs] = lines.try_into().expect("three folders");
+        assert!(local.is_dir() && roaming.is_dir(), "Windows is not reachable: no {local:?}");
+        Folders { local, roaming, programs }
+    })
+}
+
+fn temp() -> PathBuf {
+    folders().local.join("Temp")
+}
+
+/// Pid and path of each process whose exe is under `dir`.
+fn processes_in(dir: &Path) -> Vec<(u32, String)> {
+    let text = ps(&format!(
+        "$d = {} + '\\'; Get-Process | Where-Object {{ $_.Path -and $_.Path.StartsWith($d, 'OrdinalIgnoreCase') }} \
+         | ForEach-Object {{ [string]$_.Id + '|' + $_.Path }}",
+        q(&win(dir))
+    ));
+    text.lines()
+        .map(|line| line.split_once('|').expect("pid|path"))
+        .map(|(pid, path)| (pid.parse().unwrap(), path.to_string()))
+        .collect()
+}
+
+/// The values of a registry key, or `None` when there is no key.
+fn reg_values(key: &str) -> Option<BTreeMap<String, String>> {
+    let text = ps(&format!(
+        "$k = Get-Item -LiteralPath {} -ErrorAction SilentlyContinue; if (-not $k) {{ 'none'; exit 0 }}; \
+         'key'; foreach ($n in $k.GetValueNames()) {{ $n + '=' + $k.GetValue($n) }}",
+        q(key)
+    ));
+    let mut lines = text.lines();
+    (lines.next() == Some("key"))
+        .then(|| lines.filter_map(|l| l.split_once('=')).map(|(k, v)| (k.into(), v.into())).collect())
+}
+
+fn sha256(path: &Path) -> String {
+    let out = Command::new("sha256sum").arg(path).output().expect("sha256sum");
+    assert!(out.status.success(), "sha256sum {path:?}");
+    String::from_utf8(out.stdout).unwrap()[..64].to_string()
+}
+
+// ---- Fake programs ----
+
+pub struct Fakes {
+    /// Two windowless apps that run for five minutes, told apart by their bytes.
+    pub old_app: Vec<u8>,
+    pub new_app: Vec<u8>,
+    /// Does nothing: the old version's uninstaller.
+    pub noop: Vec<u8>,
+}
+
+struct TempFolder(PathBuf);
+
+impl Drop for TempFolder {
+    fn drop(&mut self) {
+        let _ = fs::remove_dir_all(&self.0);
+    }
+}
+
+pub fn fakes() -> &'static Fakes {
+    static FAKES: OnceLock<Fakes> = OnceLock::new();
+    FAKES.get_or_init(|| {
+        let dir = TempFolder(temp().join(format!("{ROOT_PREFIX}{}", unique())));
+        fs::create_dir_all(&dir.0).unwrap();
+        let build = |class: &str, body: &str| {
+            let exe = dir.0.join(format!("{class}.exe"));
+            ps(&format!(
+                "Add-Type -OutputType WindowsApplication -OutputAssembly {} -TypeDefinition \
+                 'public static class {class} {{ public static void Main() {{ {body} }} }}'",
+                q(&win(&exe))
+            ));
+            fs::read(&exe).unwrap_or_else(|e| panic!("no fake exe {exe:?}: {e}"))
+        };
+        let run = "System.Threading.Thread.Sleep(300000);";
+        Fakes { old_app: build("OldApp", run), new_app: build("NewApp", run), noop: build("Noop", "") }
+    })
+}
+
+/// NSIS as the bundle config names it, fetched once and shared by all tests.
+fn nsis_zip(url: &str, hash: &str) -> PathBuf {
+    let dir = Path::new(env!("CARGO_TARGET_TMPDIR"));
+    let zip = dir.join(url.rsplit('/').next().unwrap());
+    if !zip.exists() || sha256(&zip) != hash {
+        // Under its own name, then renamed: other tests do the same at the same time.
+        let part = dir.join(format!("nsis-{}.part", unique()));
+        let status = Command::new("curl").args(["-fsSL", "-o"]).arg(&part).arg(url).status().expect("curl");
+        assert!(status.success(), "could not download {url}");
+        assert_eq!(sha256(&part), hash, "{url}");
+        fs::rename(&part, &zip).unwrap();
+    }
+    zip
+}
+
+// ---- One test's copy of the repo and its product on Windows ----
+
+pub type Tree = BTreeMap<String, Vec<u8>>;
+
+/// Every file under `dir` with its bytes.
+pub fn tree(dir: &Path) -> Tree {
+    fn walk(top: &Path, dir: &Path, out: &mut Tree) {
+        let Ok(entries) = fs::read_dir(dir) else { return };
+        for entry in entries.map(|e| e.unwrap().path()) {
+            if entry.is_dir() {
+                walk(top, &entry, out);
+            } else {
+                let name = entry.strip_prefix(top).unwrap().to_str().unwrap().to_string();
+                out.insert(name, fs::read(&entry).unwrap());
+            }
+        }
+    }
+    let mut out = Tree::new();
+    walk(dir, dir, &mut out);
+    out
+}
+
+pub struct Lab {
+    name: String,
+    id: String,
+    root: PathBuf,
+}
+
+impl Lab {
+    /// Copies what `rebuild.ps1` needs to a Windows temp folder, under a test identity.
+    /// The app is `new_app` and llama.cpp is version 1.
+    pub fn new() -> Lab {
+        let tag = unique();
+        let lab = Lab {
+            name: format!("{NAME_PREFIX}{tag}"),
+            id: format!("{ID_PREFIX}{tag}"),
+            root: temp().join(format!("{ROOT_PREFIX}{tag}")),
+        };
+        let repo = Path::new(env!("CARGO_MANIFEST_DIR")).parent().unwrap();
+        for dir in ["app", "installer", "stub", "downloads", ".cache"] {
+            fs::create_dir_all(lab.root.join(dir)).unwrap();
+        }
+        for file in ["rebuild.ps1", "app/Cargo.toml", "installer/bundle.json"] {
+            fs::copy(repo.join(file), lab.root.join(file)).unwrap_or_else(|e| panic!("the repo has no {file}: {e}"));
+        }
+        for entry in fs::read_dir(repo.join("installer")).unwrap().map(|e| e.unwrap()) {
+            if entry.path().is_file() {
+                fs::copy(entry.path(), lab.root.join("installer").join(entry.file_name())).unwrap();
+            }
+        }
+        // `cargo` for rebuild.ps1: no Rune build, just the fake app.
+        let stub = "@echo off\r\n\
+            >>\"%~dp0args.txt\" echo %*\r\n\
+            if not exist \"%~dp0..\\target\\release\" mkdir \"%~dp0..\\target\\release\"\r\n\
+            copy /y \"%~dp0app.exe\" \"%~dp0..\\target\\release\\eql-dps.exe\" >nul\r\n";
+        fs::write(lab.root.join("stub/cargo.cmd"), stub).unwrap();
+        lab.set_app(&fakes().new_app);
+
+        let mut bundle = lab.bundle();
+        let text = |v: &Value| v.as_str().expect("a string in bundle.json").to_string();
+        let (url, hash) = (text(&bundle["nsis"]["url"]), text(&bundle["nsis"]["sha256"]));
+        let zip = nsis_zip(&url, &hash);
+        fs::copy(&zip, lab.root.join(".cache").join(zip.file_name().unwrap())).unwrap();
+        bundle["name"] = json!(lab.name);
+        bundle["id"] = json!(lab.id);
+        lab.write_bundle(&bundle);
+        lab.set_llama(1);
+        lab
+    }
+
+    fn bundle(&self) -> Value {
+        serde_json::from_slice(&fs::read(self.root.join("installer/bundle.json")).unwrap()).expect("bundle.json")
+    }
+
+    fn write_bundle(&self, bundle: &Value) {
+        fs::write(self.root.join("installer/bundle.json"), serde_json::to_vec_pretty(bundle).unwrap()).unwrap();
+    }
+
+    /// The exe the next build makes.
+    pub fn set_app(&self, exe: &[u8]) {
+        fs::write(self.root.join("stub/app.exe"), exe).unwrap();
+    }
+
+    /// The llama.cpp download of the next build: `llama-server.exe` and `ggml-<version>.dll`.
+    pub fn set_llama(&self, version: u32) {
+        let files = self.root.join(format!("downloads/{version}"));
+        let zip = self.root.join(format!("downloads/llama-fake-{version}.zip"));
+        fs::create_dir_all(&files).unwrap();
+        for (name, bytes) in llama(version) {
+            fs::write(files.join(name), bytes).unwrap();
+        }
+        ps(&format!(
+            "Add-Type -AssemblyName System.IO.Compression.FileSystem; \
+             [IO.Compression.ZipFile]::CreateFromDirectory({}, {})",
+            q(&win(&files)),
+            q(&win(&zip))
+        ));
+        let mut bundle = self.bundle();
+        bundle["llama"] = json!({
+            "url": format!("file:///{}", win(&zip).replace('\\', "/")),
+            "sha256": sha256(&zip),
+        });
+        self.write_bundle(&bundle);
+    }
+
+    /// The config expects another hash than the download has.
+    pub fn break_llama_hash(&self) {
+        let mut bundle = self.bundle();
+        bundle["llama"]["sha256"] = json!("0".repeat(64));
+        self.write_bundle(&bundle);
+    }
+
+    /// Nothing runs before this: the config has the test identity, and the scripts take it from
+    /// there instead of naming the real product or killing by process name.
+    fn assert_test_identity(&self) {
+        let bundle = self.bundle();
+        assert!(self.name.starts_with(NAME_PREFIX) && self.id.starts_with(ID_PREFIX));
+        assert_eq!(bundle["name"], json!(self.name), "not the test identity: refusing to run");
+        assert_eq!(bundle["id"], json!(self.id), "not the test identity: refusing to run");
+        let mut scripts = vec![self.root.join("rebuild.ps1")];
+        scripts.extend(fs::read_dir(self.root.join("installer")).unwrap().map(|e| e.unwrap().path()));
+        for script in scripts {
+            let comment = match script.extension().and_then(|e| e.to_str()) {
+                Some("ps1") => "#",
+                Some("nsi" | "nsh") => ";",
+                _ => continue,
+            };
+            let text = String::from_utf8_lossy(&fs::read(&script).unwrap()).to_lowercase();
+            for line in text.trim_start_matches('\u{feff}').lines().filter(|l| !l.trim_start().starts_with(comment)) {
+                for bad in ["eql dps", "dev.eql.dps", "taskkill /im", "taskkill.exe /im", "stop-process -name"] {
+                    assert!(
+                        !line.contains(bad),
+                        "{script:?} has `{bad}` outside a comment and could touch the real app; refusing to run: {line}"
+                    );
+                }
+            }
+        }
+    }
+
+    // Where things are on Windows.
+
+    pub fn install_dir(&self) -> PathBuf {
+        folders().local.join(&self.name)
+    }
+
+    pub fn settings_dir(&self) -> PathBuf {
+        folders().roaming.join(&self.id)
+    }
+
+    pub fn data_dir(&self) -> PathBuf {
+        folders().local.join(&self.id)
+    }
+
+    pub fn shortcut(&self) -> PathBuf {
+        folders().programs.join(format!("{}.lnk", self.name))
+    }
+
+    pub fn unpacked_llama(&self) -> PathBuf {
+        self.root.join("target/installer/llama")
+    }
+
+    pub fn setups(&self) -> Vec<PathBuf> {
+        let Ok(entries) = fs::read_dir(self.root.join("target/installer")) else { return Vec::new() };
+        entries.map(|e| e.unwrap().path()).filter(|p| p.to_str().unwrap().ends_with("-setup.exe")).collect()
+    }
+
+    pub fn uninstall_key(&self) -> Option<BTreeMap<String, String>> {
+        reg_values(&format!(r"{UNINSTALL}\{}", self.name))
+    }
+
+    pub fn tauri_key(&self) -> Option<BTreeMap<String, String>> {
+        reg_values(&format!(r"{TAURI}\{}", self.name))
+    }
+
+    // Actions.
+
+    /// Runs `rebuild.ps1` as the owner does, with the stub `cargo` first on PATH.
+    pub fn rebuild(&self, args: &str) -> Out {
+        self.rebuild_after("", args)
+    }
+
+    /// The same while something else (an antivirus, say) has a file of the install open.
+    pub fn rebuild_with_open_file(&self, file: &str, args: &str) -> Out {
+        let file = q(&win(&self.install_dir().join(file)));
+        self.rebuild_after(&format!("$open = [IO.File]::Open({file}, 'Open', 'Read', 'Read'); "), args)
+    }
+
+    /// The same, but the file is closed again 3 seconds after the new llama.cpp is unpacked.
+    pub fn rebuild_with_briefly_open_file(&self, file: &str, args: &str) -> Out {
+        let dir = self.install_dir();
+        let (file, unpacked) = (q(&win(&dir.join(file))), q(&win(&dir.join("llama.new/llama-server.exe"))));
+        self.rebuild_after(
+            &format!(
+                "$open = [IO.File]::Open({file}, 'Open', 'Read', 'Read'); \
+                 $closer = [PowerShell]::Create().AddScript({{ param($open, $unpacked) \
+                 while (-not (Test-Path $unpacked)) {{ Start-Sleep -Milliseconds 50 }}; \
+                 Start-Sleep 3; $open.Close() }}).AddArgument($open).AddArgument({unpacked}); \
+                 [void]$closer.BeginInvoke(); "
+            ),
+            args,
+        )
+    }
+
+    fn rebuild_after(&self, before: &str, args: &str) -> Out {
+        self.assert_test_identity();
+        // Exit codes are cut to 8 bits on the way to Linux, so only 0 or 1 leaves.
+        let script = format!(
+            "$ErrorActionPreference = 'Stop'; {before}$env:Path = {} + ';' + $env:Path; \
+             & {} -NoProfile -ExecutionPolicy Bypass -File {} {args}; \
+             if ($LASTEXITCODE -ne 0) {{ exit 1 }}; exit 0",
+            q(&win(&self.root.join("stub"))),
+            q(&win(Path::new(POWERSHELL))),
+            q(&win(&self.root.join("rebuild.ps1"))),
+        );
+        try_ps(&script, Duration::from_secs(240)).unwrap_or_else(|e| panic!("rebuild.ps1 {args}: {e}"))
+    }
+
+    pub fn rebuild_ok(&self, args: &str) {
+        let out = self.rebuild(args);
+        assert!(out.ok, "rebuild.ps1 {args} failed:\n{}", out.text);
+    }
+
+    pub fn cargo_args(&self) -> String {
+        fs::read_to_string(self.root.join("stub/args.txt")).unwrap_or_default()
+    }
+
+    fn run_exe(&self, exe: &Path, args: &str) {
+        self.assert_test_identity();
+        let code = ps(&format!(
+            "$p = Start-Process -FilePath {} -ArgumentList {} -PassThru; $null = $p.Handle; \
+             if (-not $p.WaitForExit(50000)) {{ $p.Kill(); throw 'still running' }}; $p.ExitCode",
+            q(&win(exe)),
+            q(args)
+        ));
+        assert_eq!(code, "0", "{exe:?} {args}");
+    }
+
+    /// Runs the one built installer, silently.
+    pub fn setup(&self, args: &str) {
+        let setups = self.setups();
+        assert_eq!(setups.len(), 1, "one installer: {setups:?}");
+        self.run_exe(&setups[0], &format!("/S {args}"));
+    }
+
+    /// Uninstalls and waits for the end: with `_?=` it does not go on in a copy of itself (and
+    /// leaves `uninstall.exe` behind).
+    pub fn uninstall_and_wait(&self, args: &str) {
+        let dir = self.install_dir();
+        self.run_exe(&dir.join("uninstall.exe"), &format!("/S {args} _?={}", win(&dir)));
+    }
+
+    /// Uninstalls as Windows does; returns before it is done.
+    pub fn uninstall(&self, args: &str) {
+        self.run_exe(&self.install_dir().join("uninstall.exe"), &format!("/S {args}"));
+    }
+
+    /// Starts the installed app; gives its pid.
+    pub fn start_app(&self) -> u32 {
+        self.assert_test_identity();
+        let exe = self.install_dir().join("eql-dps.exe");
+        let pid = ps(&format!("(Start-Process -FilePath {} -PassThru).Id", q(&win(&exe)))).parse().unwrap();
+        wait_until("the app to start", Duration::from_secs(10), || self.app_pids() == [pid]);
+        pid
+    }
+
+    /// Pids of the app running from the install folder.
+    pub fn app_pids(&self) -> Vec<u32> {
+        let exe = win(&self.install_dir().join("eql-dps.exe"));
+        let all = processes_in(&self.install_dir());
+        all.into_iter().filter(|(_, path)| path.eq_ignore_ascii_case(&exe)).map(|(pid, _)| pid).collect()
+    }
+
+    /// Settings, a downloaded model and the old version's browser data, as an earlier run left them.
+    pub fn seed_data(&self) -> Data {
+        let settings = [
+            ("log-path.txt", r"C:\Games\Logs\eqlog_Rowan_freeport.txt"),
+            ("always-on-top.txt", "1"),
+            ("look.json", r#"{"opacity":0.5}"#),
+        ];
+        let local = [("models/fake-model.gguf", "a large model"), ("EBWebView/Local State", "{}")];
+        for (dir, files) in [(self.settings_dir(), &settings[..]), (self.data_dir(), &local[..])] {
+            for (name, text) in files {
+                let file = dir.join(name);
+                fs::create_dir_all(file.parent().unwrap()).unwrap();
+                fs::write(file, text).unwrap();
+            }
+        }
+        self.data()
+    }
+
+    pub fn data(&self) -> Data {
+        Data { settings: tree(&self.settings_dir()), local: tree(&self.data_dir()) }
+    }
+
+    /// What the Tauri installer leaves: files, uninstall entry and its own key.
+    pub fn fake_tauri_install(&self) {
+        self.assert_test_identity();
+        let dir = self.install_dir();
+        fs::create_dir_all(dir.join("llama")).unwrap();
+        fs::write(dir.join("eql-dps.exe"), &fakes().old_app).unwrap();
+        fs::write(dir.join("uninstall.exe"), &fakes().noop).unwrap();
+        for (name, bytes) in llama(0) {
+            fs::write(dir.join("llama").join(name), bytes).unwrap();
+        }
+        let path = win(&dir);
+        let set = |key: &str, values: &[(&str, String)]| {
+            let mut script = format!("$k = {}; $null = New-Item -Path $k -Force; ", q(key));
+            for (name, value) in values {
+                // `[char]34` is the double quote this command line cannot hold.
+                let value = q(value).replace('"', "' + [char]34 + '");
+                script += &format!("$null = New-ItemProperty -LiteralPath $k -Name {} -Value ({value}); ", q(name));
+            }
+            ps(&script);
+        };
+        set(
+            &format!(r"{UNINSTALL}\{}", self.name),
+            &[
+                ("MainBinaryName", "eql-dps.exe".into()),
+                ("DisplayName", self.name.clone()),
+                ("DisplayVersion", "0.1.0".into()),
+                ("Publisher", "eql".into()),
+                ("InstallLocation", format!("\"{path}\"")),
+                ("UninstallString", format!("\"{path}\\uninstall.exe\"")),
+            ],
+        );
+        set(&format!(r"{TAURI}\{}", self.name), &[("(default)", path), ("Installer Language", "1033".into())]);
+    }
+
+    /// Removes this identity's processes, registry keys, shortcut and folders, nothing else.
+    /// Gives what is left.
+    fn clean(&self) -> Result<(), String> {
+        assert!(self.name.len() > NAME_PREFIX.len() && self.id.len() > ID_PREFIX.len());
+        let dirs = [self.root.clone(), self.install_dir(), self.settings_dir(), self.data_dir()];
+        let keys = [format!(r"{UNINSTALL}\{}", self.name), format!(r"{TAURI}\{}", self.name)];
+        // By exe path; a script that hangs is found by the test root in its command line.
+        let script = format!(
+            "$r = {} + '\\'; $i = {} + '\\'; \
+             Get-CimInstance Win32_Process | Where-Object {{ $_.ProcessId -ne $PID -and ( \
+               ($_.ExecutablePath -and ($_.ExecutablePath.StartsWith($r, 'OrdinalIgnoreCase') -or $_.ExecutablePath.StartsWith($i, 'OrdinalIgnoreCase'))) \
+               -or ($_.CommandLine -and $_.CommandLine.Contains($r))) }} \
+             | ForEach-Object {{ Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }}; \
+             foreach ($k in {}, {}) {{ if (Test-Path -LiteralPath $k) {{ Remove-Item -LiteralPath $k -Recurse -Force }} }}; exit 0",
+            q(&win(&dirs[0])),
+            q(&win(&dirs[1])),
+            q(&keys[0]),
+            q(&keys[1]),
+        );
+        let out = try_ps(&script, Duration::from_secs(60))?;
+        let _ = fs::remove_file(self.shortcut());
+        // A killed exe stays locked for a moment.
+        let end = Instant::now() + Duration::from_secs(15);
+        loop {
+            for dir in &dirs {
+                let _ = fs::remove_dir_all(dir);
+            }
+            let left: Vec<_> = dirs.iter().chain([&self.shortcut()]).filter(|p| p.exists()).cloned().collect();
+            if left.is_empty() && out.ok {
+                return Ok(());
+            }
+            if Instant::now() > end {
+                return Err(format!("left on Windows: {left:?}\n{}", out.text));
+            }
+            std::thread::sleep(Duration::from_millis(300));
+        }
+    }
+}
+
+impl Drop for Lab {
+    fn drop(&mut self) {
+        if let Err(e) = self.clean() {
+            if std::thread::panicking() {
+                eprintln!("cleanup of {}: {e}", self.name);
+            } else {
+                panic!("cleanup of {}: {e}", self.name);
+            }
+        }
+    }
+}
+
+#[derive(Debug, PartialEq)]
+pub struct Data {
+    pub settings: Tree,
+    pub local: Tree,
+}
+
+/// The files of a fake llama.cpp; each version has a file the others do not.
+pub fn llama(version: u32) -> Tree {
+    Tree::from([
+        ("llama-server.exe".to_string(), format!("fake llama-server {version}").into_bytes()),
+        (format!("ggml-{version}.dll"), format!("fake ggml {version}").into_bytes()),
+    ])
+}

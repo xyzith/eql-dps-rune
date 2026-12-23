@@ -127,6 +127,13 @@ mod tests {
         Settings::new(dir)
     }
 
+    /// The uninstaller deletes the app data in the folder `bundle.json` names.
+    #[test]
+    fn the_installer_names_the_same_folder() {
+        let bundle: serde_json::Value = serde_json::from_str(include_str!("../../installer/bundle.json")).unwrap();
+        assert_eq!(bundle["id"], FOLDER);
+    }
+
     #[test]
     fn a_missing_folder_reads_as_defaults_and_is_made_on_write() {
         let settings = temp("missing");

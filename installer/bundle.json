@@ -1,0 +1,12 @@
+{
+  "name": "EQL DPS",
+  "id": "dev.eql.dps",
+  "llama": {
+    "url": "https://github.com/ggml-org/llama.cpp/releases/download/b12807/llama-b12807-bin-win-vulkan-x64.zip",
+    "sha256": "0e347ae882c5af144a6243fc0564e1f115f024e2fcdf50e5caa707d43f5a00aa"
+  },
+  "nsis": {
+    "url": "https://github.com/tauri-apps/binary-releases/releases/download/nsis-3.11/nsis-3.11.zip",
+    "sha256": "c7d27f780ddb6cffb4730138cd1591e841f4b7edb155856901cdf5f214394fa1"
+  }
+}
