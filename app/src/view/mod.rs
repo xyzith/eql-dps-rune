@@ -1,5 +1,6 @@
 //! Draws `State`. Nothing here computes game numbers.
 
+mod chat;
 mod fights;
 mod lists;
 mod map;
@@ -18,9 +19,10 @@ const CLICK_SLOP: f32 = 4.0;
 
 pub fn window(state: &State, cx: &mut Cx<State>) -> El {
     let k = Kit::neutral(true);
-    // Dropdown and drawer, drawn over everything else.
+    // Dropdowns and drawer, drawn over everything else.
     let mut layer = Vec::new();
     let status = status::bar(state, &k, &mut layer);
+    let columns = columns(state, &k, cx.window_width(), &mut layer);
     map::drawer(state, &k, cx, &mut layer);
     col()
         .key("root")
@@ -28,11 +30,11 @@ pub fn window(state: &State, cx: &mut Cx<State>) -> El {
         .h_full()
         .fill(k.c.bg_base.alpha(f32::from(state.look.opacity) / 100.0))
         .child(status)
-        .child(columns(state, &k, cx.window_width()))
+        .child(columns)
         .children(layer)
 }
 
-fn columns(state: &State, k: &Kit, window: f32) -> El {
+fn columns(state: &State, k: &Kit, window: f32, layer: &mut Vec<El>) -> El {
     let mut body = row().w_full().grow(1.0).min_h(0.0);
     let mut left = None;
     for (col, width) in state.look.columns.widths(window) {
@@ -43,6 +45,7 @@ fn columns(state: &State, k: &Kit, window: f32) -> El {
             Col::Fights => fights::column(state, k),
             Col::Lists => lists::column(state, k),
             Col::Person => person::column(state, k, width),
+            Col::Chat => chat::column(state, k, &mut *layer),
         };
         body = body.child(content.key(format!("col-{}", col.id())).w(width).h_full().clip_x());
         left = Some(col);

@@ -11,11 +11,13 @@ pub enum Col {
     Fights,
     Lists,
     Person,
+    /// Only in the window when there is a translation server: see `Columns::has_chat`.
+    Chat,
 }
 
 impl Col {
     /// Left to right.
-    pub const ALL: [Col; 3] = [Col::Fights, Col::Lists, Col::Person];
+    pub const ALL: [Col; 4] = [Col::Fights, Col::Lists, Col::Person, Col::Chat];
 
     /// Used in element keys.
     pub fn id(self) -> &'static str {
@@ -23,6 +25,7 @@ impl Col {
             Col::Fights => "fights",
             Col::Lists => "lists",
             Col::Person => "person",
+            Col::Chat => "chat",
         }
     }
 
@@ -31,6 +34,7 @@ impl Col {
             Col::Fights => "場次",
             Col::Lists => "名單",
             Col::Person => "個人",
+            Col::Chat => "聊天",
         }
     }
 
@@ -39,6 +43,7 @@ impl Col {
             Col::Fights => 18.0,
             Col::Lists => 24.0,
             Col::Person => 32.0,
+            Col::Chat => 26.0,
         }
     }
 }
@@ -62,12 +67,23 @@ pub struct Columns {
     pub fights: Column,
     pub lists: Column,
     pub person: Column,
+    pub chat: Column,
+    /// Set on each start, not kept. Without it the chat column is off and cannot be turned on;
+    /// its saved values stay.
+    #[serde(skip)]
+    pub has_chat: bool,
 }
 
 impl Default for Columns {
     fn default() -> Self {
         let column = |col: Col| Column { on: true, weight: col.default_weight() };
-        Self { fights: column(Col::Fights), lists: column(Col::Lists), person: column(Col::Person) }
+        Self {
+            fights: column(Col::Fights),
+            lists: column(Col::Lists),
+            person: column(Col::Person),
+            chat: column(Col::Chat),
+            has_chat: false,
+        }
     }
 }
 
@@ -77,6 +93,7 @@ impl Columns {
             Col::Fights => &self.fights,
             Col::Lists => &self.lists,
             Col::Person => &self.person,
+            Col::Chat => &self.chat,
         }
     }
 
@@ -85,7 +102,14 @@ impl Columns {
             Col::Fights => &mut self.fights,
             Col::Lists => &mut self.lists,
             Col::Person => &mut self.person,
+            Col::Chat => &mut self.chat,
         }
+    }
+
+    /// The columns this window can show, left to right.
+    pub fn available(&self) -> impl Iterator<Item = Col> {
+        let has_chat = self.has_chat;
+        Col::ALL.into_iter().filter(move |&col| col != Col::Chat || has_chat)
     }
 
     pub fn is_on(&self, col: Col) -> bool {
@@ -94,7 +118,7 @@ impl Columns {
 
     /// The columns that are on, left to right.
     pub fn shown(&self) -> Vec<Col> {
-        Col::ALL.into_iter().filter(|&col| self.is_on(col)).collect()
+        self.available().filter(|&col| self.is_on(col)).collect()
     }
 
     /// Makes values read from a file usable.
@@ -215,6 +239,16 @@ mod tests {
         assert_eq!(px(&columns, window), [370.0, 370.0]);
         assert_eq!(columns.lists.weight, 24.0);
         assert!((columns.fights.weight + columns.person.weight - 50.0).abs() < 0.01);
+    }
+
+    #[test]
+    fn chat_is_a_column_only_when_it_is_available() {
+        let mut columns = Columns::default();
+        assert_eq!(columns.shown(), [Col::Fights, Col::Lists, Col::Person]);
+        columns.has_chat = true;
+        assert_eq!(px(&columns, 1000.0 + 3.0 * SPLITTER), [180.0, 240.0, 320.0, 260.0]);
+        columns.toggle(Col::Chat);
+        assert_eq!(columns.shown(), [Col::Fights, Col::Lists, Col::Person]);
     }
 
     #[test]

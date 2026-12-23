@@ -13,6 +13,7 @@ use eql_core::logs::{list_logs, newer_log, newest_log, LogFile};
 use eql_core::meter::Meter;
 use rune::Waker;
 
+use crate::chat::ChatLog;
 use crate::settings::Settings;
 
 /// How often a log that stands still is checked against the others in its folder.
@@ -53,7 +54,8 @@ pub struct Reader {
 
 impl Reader {
     /// Starts the thread, which first opens the log to follow. It ends when the `Reader` is dropped.
-    pub fn start(settings: Settings, log_dir: PathBuf) -> Self {
+    /// `chat` gets the same lines, when there is a chat column.
+    pub fn start(settings: Settings, log_dir: PathBuf, chat: Option<ChatLog>) -> Self {
         let shared = Arc::new(Shared {
             meter: Mutex::new(Meter::empty()),
             logs: Mutex::new(Logs { files: Vec::new(), auto: true }),
@@ -62,7 +64,7 @@ impl Reader {
         });
         let (jobs, inbox) = channel();
         let worker =
-            Worker { shared: shared.clone(), settings, log_dir, auto: true, absent: false, next_follow: 0, next_list: 0 };
+            Worker { shared: shared.clone(), settings, log_dir, chat, auto: true, absent: false, next_follow: 0, next_list: 0 };
         std::thread::Builder::new()
             .name("log-reader".into())
             .spawn(move || worker.run(inbox))
@@ -115,7 +117,7 @@ impl Reader {
     }
 }
 
-fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
+pub fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
     mutex.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
@@ -123,6 +125,7 @@ struct Worker {
     shared: Arc<Shared>,
     settings: Settings,
     log_dir: PathBuf,
+    chat: Option<ChatLog>,
     auto: bool,
     /// The current path had no file when it was opened, so nothing reads it.
     absent: bool,
@@ -198,11 +201,17 @@ impl Worker {
         self.settings.save_log_path(&path);
         self.absent = !path.exists();
         // A log that cannot be opened shows as missing in the follow status.
-        let _ = lock(&self.shared.meter).open_path(path);
+        let _ = match &mut self.chat {
+            Some(chat) => lock(&self.shared.meter).open_path_with(path, &mut [chat]),
+            None => lock(&self.shared.meter).open_path(path),
+        };
     }
 
-    fn poll(&self, now: u64) {
-        lock(&self.shared.meter).poll(now);
+    fn poll(&mut self, now: u64) {
+        match &mut self.chat {
+            Some(chat) => lock(&self.shared.meter).poll_with(now, &mut [chat]),
+            None => lock(&self.shared.meter).poll(now),
+        }
     }
 
     fn follow(&self) -> Follow {

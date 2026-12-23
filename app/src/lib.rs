@@ -3,6 +3,7 @@
 
 #![forbid(unsafe_code)]
 
+mod chat;
 mod columns;
 mod picks;
 mod reader;
@@ -52,6 +53,7 @@ pub fn app_with(options: Options) -> App<State> {
         .transparent(true)
         .on_window(move |window| pin.attach(window))
         .init(move || State::new(settings, options.log_dir, on_top))
+        .on_close(|state, _| state.stop())
         // A screenshot (`--snap --settle`) waits for the log.
         .settle_ready(Duration::from_secs(10), State::has_read)
         // Rune writes compiled pipelines to disk by default; this app keeps nothing there.

@@ -13,6 +13,7 @@ EverQuest Legends 的傷害統計（Rune 視窗 + Rust 核心）。只出 Window
 - `plugins/eql-chat`：聊天外掛 `Chat`，負責公會和隊伍頻道的解析，以及雙向翻譯。翻譯靠這台電腦上的 llama-server（只准 `127.0.0.1` / `localhost`）。頻道格式集中在 `parse.rs` 的 `OTHERS` / `MINE` 兩張表。整個專案只有這個 crate 會連網。
 - `app`：Rune 視窗，套件和執行檔都叫 `eql-dps`，元件和顏色用 `rune-kit` 的深色主題。`src/lib.rs` 的 `app()` 組好 `rune::App`，`main.rs` 只負責 `run()`；測試用 `app_with(Options)`，把設定目錄和 log 目錄指到暫存資料夾。
   - `reader.rs`：讀 log 的執行緒。畫面用 `try_meter()` 拿數字，拿不到就先留著舊的，不等它。
+  - `chat.rs`：聊天欄的啟用條件、翻譯執行緒，以及開關 llama-server。`Chat` 的鎖只短暫拿著，模型在跑或在讀 log 時不拿；畫面用 `try_lock`，拿不到就先留著舊的。exe 旁沒有 `llama\llama-server.exe`、設定目錄也沒有 `chat-engine.txt` 時，沒有聊天欄，也不解析聊天。
   - `state.rs`：畫面的狀態和所有操作，每秒更新一次。選取規則在 `picks.rs`，欄寬在 `columns.rs`。
   - `view/`：只負責畫，一欄一個檔。
   - `settings.rs`：設定檔。
@@ -26,6 +27,9 @@ EverQuest Legends 的傷害統計（Rune 視窗 + Rust 核心）。只出 Window
 - `log-path.txt`：正在看的 log。
 - `always-on-top.txt`：最上層，`1` 或 `0`。
 - `look.json`：只放外觀，也就是背景不透明度、欄寬、欄位開關。
+- `chat-engine.txt`：使用者自己寫的翻譯伺服器設定，app 只讀不寫。格式見 `plugins/eql-chat/src/engine.rs`。
+
+內附的翻譯模型下載到 `%LOCALAPPDATA%\dev.eql.dps\models`，不放設定目錄。
 
 ## 不要做
 

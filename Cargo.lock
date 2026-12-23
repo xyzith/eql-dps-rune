@@ -141,6 +141,7 @@ dependencies = [
 name = "eql-dps"
 version = "0.1.0"
 dependencies = [
+ "eql-chat",
  "eql-core",
  "rune",
  "rune-kit",

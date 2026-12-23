@@ -4,12 +4,14 @@ use std::collections::HashMap;
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
+use eql_chat::parse::Channel;
 use eql_core::logs::character_from_path;
 use eql_core::meter::Meter;
 use eql_core::snapshot::{FightItem, UiSnap, ZoneStat};
-use rune::{FileDialogOptions, FileDialogResult, Mods, Tx, Waker, WindowHandle};
+use rune::{FileDialogOptions, FileDialogResult, Mods, TextEdit, Tx, Waker, WindowHandle};
 use rune_kit::{DrawerState, SelectState};
 
+use crate::chat::ChatPane;
 use crate::columns::Col;
 use crate::picks::{Click, Picks};
 use crate::reader::{Logs, Reader};
@@ -80,6 +82,11 @@ pub struct State {
     pub picks: Picks,
     pub drawer: DrawerState,
     pub log_select: SelectState,
+    /// `None` when there is no translation server to use: no column, no chat parsing.
+    pub chat: Option<ChatPane>,
+    pub channel_select: SelectState,
+    /// What is being typed for the game's chat.
+    pub say: TextEdit,
     folded: [bool; 3],
     /// When the user last chose a file that is not a character log.
     refused_at: Option<f64>,
@@ -98,9 +105,10 @@ pub struct State {
 
 impl State {
     pub fn new(settings: Settings, log_dir: PathBuf, on_top: OnTop) -> Self {
+        let chat = ChatPane::start(&settings);
         Self {
-            reader: Reader::start(settings.clone(), log_dir),
-            look: settings.look(),
+            reader: Reader::start(settings.clone(), log_dir, chat.as_ref().map(ChatPane::log)),
+            look: settings.look(chat.is_some()),
             settings,
             on_top,
             snap: Meter::empty().ui(&[], None),
@@ -108,6 +116,9 @@ impl State {
             picks: Picks::default(),
             drawer: DrawerState::new(),
             log_select: SelectState::default(),
+            chat,
+            channel_select: SelectState::default(),
+            say: TextEdit::default(),
             folded: [false; 3],
             refused_at: None,
             clock: 0.0,
@@ -120,7 +131,17 @@ impl State {
     }
 
     pub fn setup(&mut self, waker: Waker) {
+        if let Some(chat) = &self.chat {
+            chat.set_waker(waker.clone());
+        }
         self.reader.set_waker(waker);
+    }
+
+    /// The window closed. Not called when Windows only asks to shut down: that can still be refused.
+    pub fn stop(&mut self) {
+        if let Some(chat) = &self.chat {
+            chat.stop();
+        }
     }
 
     /// Runs at the start of every frame. Asks for new lines once per second and shows what came in.
@@ -138,9 +159,15 @@ impl State {
         if done != self.seen {
             self.seen = done;
             self.stale = true;
+            if let Some(chat) = &mut self.chat {
+                chat.mark_stale();
+            }
         }
         if self.stale {
             changed |= self.refresh();
+        }
+        if let Some(chat) = &mut self.chat {
+            changed |= chat.refresh();
         }
         changed
     }
@@ -300,6 +327,40 @@ impl State {
             Some(at) if self.clock - at < REFUSED_FOR => "不是角色 log，檔名要像 eqlog_角色_伺服器.txt",
             _ => &self.snap.status,
         }
+    }
+
+    pub fn retry_line(&mut self, id: u64) {
+        if let Some(chat) = &mut self.chat {
+            chat.retry(id);
+        }
+    }
+
+    pub fn choose_channel(&mut self, channel: Channel) {
+        if let Some(chat) = &mut self.chat {
+            chat.channel = channel;
+        }
+    }
+
+    /// Asks for the English of what was typed.
+    pub fn send_say(&mut self) {
+        let words = self.say.text.trim();
+        if words.is_empty() {
+            return;
+        }
+        if let Some(chat) = &mut self.chat {
+            chat.compose(words);
+            self.say.clear();
+        }
+    }
+
+    /// The only place that writes to the clipboard.
+    pub fn copy_english(&mut self, tx: &mut Tx) {
+        let Some(line) = self.chat.as_ref().and_then(ChatPane::paste) else { return };
+        tx.copy_then(line, |state: &mut State, result, _: &mut Tx| {
+            if let Some(chat) = &mut state.chat {
+                chat.copied = Some(result.is_ok());
+            }
+        });
     }
 
     pub fn toggle_column(&mut self, col: Col) {

@@ -4,7 +4,6 @@ use rune::{col, row, text, El, Tx};
 use rune_kit::{Button, ButtonVariant, Checkbox, ControlSize, Kit, Select, SelectOption, Slider};
 
 use super::parts::{self, clock, label, number, PAD};
-use crate::columns::Col;
 use crate::settings::{OPACITY_MAX, OPACITY_MIN};
 use crate::state::{file_name, State, AUTO};
 
@@ -60,7 +59,7 @@ fn map_button(state: &State, k: &Kit) -> El {
 }
 
 fn controls(state: &State, k: &Kit, layer: &mut Vec<El>) -> El {
-    let toggles = Col::ALL.map(|column| {
+    let toggles = state.look.columns.available().map(|column| {
         Button::new(column.title())
             .variant(ButtonVariant::Ghost)
             .control_size(ControlSize::Regular)

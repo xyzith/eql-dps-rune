@@ -12,6 +12,8 @@ const FOLDER: &str = "dev.eql.dps";
 const LOG_PATH: &str = "log-path.txt";
 const ON_TOP: &str = "always-on-top.txt";
 const LOOK: &str = "look.json";
+/// Under the local (not roaming) app data folder: the translation model is several GB.
+const MODELS: &str = "models";
 
 pub const OPACITY_MIN: u8 = 15;
 pub const OPACITY_MAX: u8 = 100;
@@ -46,27 +48,22 @@ impl Settings {
 
     /// `%APPDATA%\dev.eql.dps`, or the XDG folder on Linux.
     pub fn default_dir() -> PathBuf {
-        let set = |name: &str| env::var_os(name).filter(|value| !value.is_empty()).map(PathBuf::from);
-        set("APPDATA")
-            .or_else(|| set("XDG_CONFIG_HOME"))
-            .or_else(|| set("HOME").map(|home| home.join(".config")))
-            .map(|base| base.join(FOLDER))
-            .unwrap_or_default()
+        app_folder("APPDATA", "XDG_CONFIG_HOME", ".config").unwrap_or_default()
+    }
+
+    /// `None` when nothing is kept.
+    pub fn dir(&self) -> Option<&Path> {
+        (!self.dir.as_os_str().is_empty()).then_some(self.dir.as_path())
     }
 
     fn read(&self, file: &str) -> Option<String> {
-        if self.dir.as_os_str().is_empty() {
-            return None;
-        }
-        fs::read_to_string(self.dir.join(file)).ok()
+        fs::read_to_string(self.dir()?.join(file)).ok()
     }
 
     fn write(&self, file: &str, text: &str) {
-        if self.dir.as_os_str().is_empty() {
-            return;
-        }
-        let _ = fs::create_dir_all(&self.dir);
-        let _ = fs::write(self.dir.join(file), text);
+        let Some(dir) = self.dir() else { return };
+        let _ = fs::create_dir_all(dir);
+        let _ = fs::write(dir.join(file), text);
     }
 
     pub fn log_path(&self) -> Option<PathBuf> {
@@ -87,9 +84,11 @@ impl Settings {
         self.write(ON_TOP, if on { "1" } else { "0" });
     }
 
-    pub fn look(&self) -> Look {
+    /// `has_chat`: whether this window has a chat column.
+    pub fn look(&self, has_chat: bool) -> Look {
         let mut look: Look = self.read(LOOK).and_then(|text| serde_json::from_str(&text).ok()).unwrap_or_default();
         look.opacity = look.opacity.clamp(OPACITY_MIN, OPACITY_MAX);
+        look.columns.has_chat = has_chat;
         look.columns.repair();
         look
     }
@@ -101,10 +100,26 @@ impl Settings {
     }
 }
 
+/// Where the bundled translation model is kept: `%LOCALAPPDATA%\dev.eql.dps\models`, or the XDG
+/// folder on Linux.
+pub fn models_dir() -> Option<PathBuf> {
+    app_folder("LOCALAPPDATA", "XDG_DATA_HOME", ".local/share").map(|dir| dir.join(MODELS))
+}
+
+/// This app's folder in the first of these that is set: a Windows variable, an XDG one, or a folder
+/// under home.
+fn app_folder(windows: &str, xdg: &str, under_home: &str) -> Option<PathBuf> {
+    let set = |name: &str| env::var_os(name).filter(|value| !value.is_empty()).map(PathBuf::from);
+    set(windows)
+        .or_else(|| set(xdg))
+        .or_else(|| set("HOME").map(|home| home.join(under_home)))
+        .map(|base| base.join(FOLDER))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::columns::Column;
+    use crate::columns::{Col, Column};
 
     fn temp(name: &str) -> Settings {
         let dir = env::temp_dir().join(format!("eql-dps-settings-{name}-{}", std::process::id()));
@@ -117,7 +132,7 @@ mod tests {
         let settings = temp("missing");
         assert_eq!(settings.log_path(), None);
         assert!(settings.on_top());
-        assert_eq!(settings.look(), Look::default());
+        assert_eq!(settings.look(false), Look::default());
         settings.save_on_top(false);
         assert!(!settings.on_top());
         settings.save_log_path(Path::new("/logs/eqlog_Rowan_freeport.txt"));
@@ -129,12 +144,22 @@ mod tests {
     fn a_look_file_with_bad_values_is_repaired() {
         let settings = temp("bad-look");
         settings.write(LOOK, r#"{"opacity": 3, "columns": {"fights": {"on": false, "weight": -4}, "lists": {"on": false}, "person": {"on": false}}}"#);
-        let look = settings.look();
+        let look = settings.look(false);
         assert_eq!(look.opacity, OPACITY_MIN);
         assert_eq!(look.columns, Columns { fights: Column { on: false, weight: 18.0 }, ..look.columns.clone() });
         assert_eq!(look.columns.shown().len(), 1);
         settings.write(LOOK, "{\"opacity\": ");
-        assert_eq!(settings.look(), Look::default());
+        assert_eq!(settings.look(false), Look::default());
+        let _ = fs::remove_dir_all(&settings.dir);
+    }
+
+    #[test]
+    fn a_window_with_only_chat_falls_back_when_there_is_no_chat() {
+        let settings = temp("only-chat");
+        let off = r#"{"on": false}"#;
+        settings.write(LOOK, &format!(r#"{{"columns": {{"fights": {off}, "lists": {off}, "person": {off}}}}}"#));
+        assert_eq!(settings.look(true).columns.shown(), [Col::Chat]);
+        assert_eq!(settings.look(false).columns.shown(), [Col::Lists]);
         let _ = fs::remove_dir_all(&settings.dir);
     }
 

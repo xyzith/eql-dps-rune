@@ -4,6 +4,7 @@ version = "0.1.0"
 edition = "2021"
 
 [dependencies]
+eql-chat = { path = "../plugins/eql-chat" }
 eql-core = { path = "../crates/eql-core" }
 # Pre-release: pinned to a `dev` rev. How to move it: AGENTS.md. Both packages take the same rev.
 rune = { git = "https://github.com/anomalyco/rune", rev = "d191f208728bf7102eaae4f5079825f683dd8315" }

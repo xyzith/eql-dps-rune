@@ -82,12 +82,16 @@ pub fn list_row(k: &Kit, key: String, selected: bool) -> El {
 
 /// The part of a column that scrolls.
 pub fn scroller(k: &Kit, key: &str, content: El) -> El {
+    scroller_with(k, key, ScrollSpec::default(), content)
+}
+
+pub fn scroller_with(k: &Kit, key: &str, spec: ScrollSpec, content: El) -> El {
     col()
         .key(key.to_string())
         .w_full()
         .grow(1.0)
         .min_h(0.0)
-        .scroll(ScrollSpec::default())
+        .scroll(spec)
         .child(content.w_full().px(PAD - 6.0).pb(PAD))
         .scroll_bar(k)
 }
