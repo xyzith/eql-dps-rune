@@ -8,15 +8,33 @@ use crate::settings::{OPACITY_MAX, OPACITY_MIN};
 use crate::state::{file_name, State, AUTO};
 
 pub fn bar(state: &State, k: &Kit, layer: &mut Vec<El>) -> El {
-    col()
+    // Clicks that pass through the window cannot press a control, so none are shown.
+    let controls = (!state.click_through.is_on()).then(|| (controls(state, k, layer), window_buttons(k)));
+    let (controls, window_buttons) = controls.unzip();
+    row()
         .key("status")
         .w_full()
+        .items_start()
         .px(PAD)
         .py(8.0)
-        .gap(6.0)
+        .gap(12.0)
         .border_sides([0.0, 0.0, 1.0, 0.0], k.c.border_muted)
-        .child(following(state, k))
-        .child(controls(state, k, layer))
+        // There is no title bar: the blank parts move the window. Only that, no zoom on a double
+        // press: nothing on screen would say how to undo it.
+        .window_drag_only()
+        .child(col().grow(1.0).min_w(0.0).gap(6.0).child(following(state, k)).children(controls))
+        .children(window_buttons)
+}
+
+/// What a title bar would have at its right end.
+fn window_buttons(k: &Kit) -> El {
+    let button = |sign: &str, name: &str| {
+        Button::new(sign).variant(ButtonVariant::Ghost).control_size(ControlSize::Regular).help(name)
+    };
+    row()
+        .gap(4.0)
+        .child(button("—", "縮到最小").on_press(|_: &mut State, tx: &mut Tx| tx.minimize()).build(k).label("縮到最小").key("minimize"))
+        .child(button("✕", "關閉").on_press(|_: &mut State, tx: &mut Tx| tx.close_window()).build(k).label("關閉").key("close"))
 }
 
 fn following(state: &State, k: &Kit) -> El {
@@ -81,6 +99,15 @@ fn controls(state: &State, k: &Kit, layer: &mut Vec<El>) -> El {
                 .on_toggle(State::toggle_on_top)
                 .build(k)
                 .key("on-top"),
+        )
+        .child(
+            Button::new("穿透")
+                .control_size(ControlSize::Regular)
+                .disabled(!state.click_through.is_available())
+                .help("滑鼠穿透到遊戲，要關掉時按系統匣的圖示")
+                .on_press(State::toggle_click_through)
+                .build(k)
+                .key("click-through"),
         )
         .child(opacity(state, k))
         .child(row().grow(1.0))

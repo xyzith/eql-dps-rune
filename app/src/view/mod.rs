@@ -8,7 +8,7 @@ mod parts;
 mod person;
 mod status;
 
-use rune::{col, el, row, Cursor, Cx, Drag, El, Phase, Tx};
+use rune::{col, el, row, Cursor, Cx, Drag, El, Phase, ResizeEdge, Tx};
 use rune_kit::Kit;
 
 use crate::columns::{Col, SPLITTER};
@@ -16,6 +16,9 @@ use crate::state::State;
 
 /// A hand moves the mouse this far within a click.
 const CLICK_SLOP: f32 = 4.0;
+/// How far in from the window's edge a press resizes it. Corners reach further along both edges.
+const EDGE: f32 = 5.0;
+const CORNER: f32 = 10.0;
 
 pub fn window(state: &State, cx: &mut Cx<State>) -> El {
     let k = Kit::neutral(true);
@@ -32,10 +35,29 @@ pub fn window(state: &State, cx: &mut Cx<State>) -> El {
         .child(status)
         .child(columns)
         .children(layer)
+        .children(resize_strips())
+}
+
+/// The window has no frame to resize it by: strips along its edges, over everything else.
+fn resize_strips() -> [El; 8] {
+    let strip = |name: &str, edge: ResizeEdge| el().key(format!("resize-{name}")).window_resize(edge);
+    let (at, inset) = (Some(0.0), Some(CORNER));
+    [
+        strip("n", ResizeEdge::North).pin(inset, at, inset, None).h(EDGE),
+        strip("s", ResizeEdge::South).pin(inset, None, inset, at).h(EDGE),
+        strip("w", ResizeEdge::West).pin(at, inset, None, inset).w(EDGE),
+        strip("e", ResizeEdge::East).pin(None, inset, at, inset).w(EDGE),
+        strip("nw", ResizeEdge::NorthWest).pin(at, at, None, None).size(CORNER, CORNER),
+        strip("ne", ResizeEdge::NorthEast).pin(None, at, at, None).size(CORNER, CORNER),
+        strip("sw", ResizeEdge::SouthWest).pin(at, None, None, at).size(CORNER, CORNER),
+        strip("se", ResizeEdge::SouthEast).pin(None, None, at, at).size(CORNER, CORNER),
+    ]
 }
 
 fn columns(state: &State, k: &Kit, window: f32, layer: &mut Vec<El>) -> El {
-    let mut body = row().w_full().grow(1.0).min_h(0.0);
+    // Keeps the scroll bars at the right and the bottom clear of the strips that resize the window.
+    let window = window - EDGE;
+    let mut body = row().w_full().grow(1.0).min_h(0.0).pr(EDGE).pb(EDGE);
     let mut left = None;
     for (col, width) in state.look.columns.widths(window) {
         if let Some(left) = left {

@@ -9,6 +9,7 @@ mod picks;
 mod reader;
 mod settings;
 mod state;
+pub mod tray;
 mod view;
 
 use std::path::PathBuf;
@@ -40,22 +41,31 @@ pub fn app_with(options: Options) -> App<State> {
     let settings = Settings::new(options.config_dir);
     let on_top = state::OnTop::new(settings.on_top());
     let pin = on_top.clone();
+    let click_through = tray::ClickThrough::default();
+    let (pass, icon) = (click_through.clone(), click_through.clone());
     let mut window = WindowOptions::default();
     window.always_on_top = on_top.is_on();
+    // Transparent and borderless together: Windows then draws no border, shadow or round corners.
+    window.borderless = true;
     let mut spec = AppSpec::without_init(TITLE, SIZE, view::window);
     spec.min_size = Some(MIN_SIZE);
     spec.families = (SANS, spec.families.1);
     spec.setup = Some(State::setup);
     spec.poll = Some(State::poll);
-    App::new(spec)
+    let app = App::new(spec)
         .window_options(window)
         // The background's own alpha is what the opacity slider sets.
         .transparent(true)
-        .on_window(move |window| pin.attach(window))
-        .init(move || State::new(settings, options.log_dir, on_top))
+        .on_window(move |window| {
+            pin.attach(window);
+            pass.attach(window);
+        })
+        .init(move || State::new(settings, options.log_dir, on_top, click_through))
         .on_close(|state, _| state.stop())
         // A screenshot (`--snap --settle`) waits for the log.
         .settle_ready(Duration::from_secs(10), State::has_read)
         // Rune writes compiled pipelines to disk by default; this app keeps nothing there.
-        .pipeline_cache(false)
+        .pipeline_cache(false);
+    let handle = app.handle();
+    app.on_ready(move |_| icon.show_tray(&handle))
 }

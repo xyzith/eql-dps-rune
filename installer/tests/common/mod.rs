@@ -23,7 +23,7 @@ const TAURI: &str = r"HKCU:\Software\eql";
 
 static NEXT: AtomicU32 = AtomicU32::new(1);
 
-fn unique() -> String {
+pub fn unique() -> String {
     format!("{}-{:02}", std::process::id(), NEXT.fetch_add(1, Ordering::Relaxed))
 }
 
@@ -42,7 +42,7 @@ fn from_win(path: &str) -> PathBuf {
 }
 
 /// A PowerShell string literal.
-fn q(text: &str) -> String {
+pub fn q(text: &str) -> String {
     format!("'{}'", text.replace('\'', "''"))
 }
 
@@ -54,7 +54,7 @@ pub struct Out {
 
 /// Runs a PowerShell script (no double quotes in it). The output goes to a file, not a pipe: an
 /// app it starts could hold a pipe open.
-fn try_ps(script: &str, limit: Duration) -> Result<Out, String> {
+pub fn try_ps(script: &str, limit: Duration) -> Result<Out, String> {
     assert!(!script.contains('"'), "double quotes do not survive the command line: {script}");
     let log = Path::new(env!("CARGO_TARGET_TMPDIR")).join(format!("ps-{}.log", unique()));
     let file = File::create(&log).map_err(|e| e.to_string())?;
@@ -87,7 +87,7 @@ fn try_ps(script: &str, limit: Duration) -> Result<Out, String> {
 }
 
 /// Runs a helper script that must succeed; gives back its output.
-fn ps(script: &str) -> String {
+pub fn ps(script: &str) -> String {
     let script = format!("$ErrorActionPreference = 'Stop'; {script}");
     let out = try_ps(&script, Duration::from_secs(60)).unwrap_or_else(|e| panic!("{e}"));
     assert!(out.ok, "PowerShell failed: {script}\n{}", out.text);
@@ -119,12 +119,12 @@ fn folders() -> &'static Folders {
     })
 }
 
-fn temp() -> PathBuf {
+pub fn temp() -> PathBuf {
     folders().local.join("Temp")
 }
 
 /// Pid and path of each process whose exe is under `dir`.
-fn processes_in(dir: &Path) -> Vec<(u32, String)> {
+pub fn processes_in(dir: &Path) -> Vec<(u32, String)> {
     let text = ps(&format!(
         "$d = {} + '\\'; Get-Process | Where-Object {{ $_.Path -and $_.Path.StartsWith($d, 'OrdinalIgnoreCase') }} \
          | ForEach-Object {{ [string]$_.Id + '|' + $_.Path }}",
@@ -164,7 +164,7 @@ pub struct Fakes {
     pub noop: Vec<u8>,
 }
 
-struct TempFolder(PathBuf);
+pub struct TempFolder(pub PathBuf);
 
 impl Drop for TempFolder {
     fn drop(&mut self) {

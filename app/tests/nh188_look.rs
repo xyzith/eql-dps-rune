@@ -190,9 +190,9 @@ fn opacity_and_on_top_are_kept_nh188_ac12() {
 
     // A click focuses the slider wherever it lands; the arrows then set the value.
     click(&mut rt, "opacity");
-    press(&mut rt, rune::Key::Left, 90);
-    wait_opacity(&mut rt, 15.0);
-    press(&mut rt, rune::Key::Right, 25);
+    press(&mut rt, rune::Key::Left, 101);
+    wait_opacity(&mut rt, 0.0);
+    press(&mut rt, rune::Key::Right, 40);
     wait_opacity(&mut rt, 40.0);
     click(&mut rt, "on-top");
     assert_eq!(on_top(&rt), Some(false));

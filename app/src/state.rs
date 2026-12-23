@@ -16,6 +16,7 @@ use crate::columns::Col;
 use crate::picks::{Click, Picks};
 use crate::reader::{Logs, Reader};
 use crate::settings::{Look, Settings};
+use crate::tray::ClickThrough;
 
 /// Seconds between two updates.
 const UPDATE_EVERY: f64 = 1.0;
@@ -77,6 +78,7 @@ pub struct State {
     reader: Reader,
     pub look: Look,
     pub on_top: OnTop,
+    pub click_through: ClickThrough,
     pub snap: UiSnap,
     pub logs: Logs,
     pub picks: Picks,
@@ -104,13 +106,14 @@ pub struct State {
 }
 
 impl State {
-    pub fn new(settings: Settings, log_dir: PathBuf, on_top: OnTop) -> Self {
+    pub fn new(settings: Settings, log_dir: PathBuf, on_top: OnTop, click_through: ClickThrough) -> Self {
         let chat = ChatPane::start(&settings);
         Self {
             reader: Reader::start(settings.clone(), log_dir, chat.as_ref().map(ChatPane::log)),
             look: settings.look(chat.is_some()),
             settings,
             on_top,
+            click_through,
             snap: Meter::empty().ui(&[], None),
             logs: Logs { files: Vec::new(), auto: true },
             picks: Picks::default(),
@@ -387,6 +390,18 @@ impl State {
         self.settings.save_on_top(on);
     }
 
+    /// Closes what lies over the columns too: no click could close it once they pass through.
+    pub fn toggle_click_through(&mut self) {
+        self.click_through.toggle();
+        if self.click_through.is_on() {
+            self.log_select = SelectState::default();
+            self.channel_select = SelectState::default();
+            if self.drawer.is_open() {
+                let _ = self.drawer.toggle();
+            }
+        }
+    }
+
     pub fn is_folded(&self, section: Section) -> bool {
         self.folded[section as usize]
     }
@@ -419,7 +434,7 @@ mod tests {
 
     #[test]
     fn only_character_logs_are_taken_from_the_dialog() {
-        let mut state = State::new(Settings::new(PathBuf::new()), PathBuf::new(), OnTop::new(true));
+        let mut state = State::new(Settings::new(PathBuf::new()), PathBuf::new(), OnTop::new(true), ClickThrough::default());
         state.choose_file(PathBuf::from("/tmp/notes.txt"));
         assert!(state.status().starts_with("不是角色 log"));
         state.clock += REFUSED_FOR;

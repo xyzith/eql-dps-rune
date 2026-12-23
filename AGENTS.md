@@ -14,8 +14,9 @@ EverQuest Legends 的傷害統計（Rune 視窗 + Rust 核心）。只出 Window
 - `app`：Rune 視窗，套件和執行檔都叫 `eql-dps`，元件和顏色用 `rune-kit` 的深色主題。`src/lib.rs` 的 `app()` 組好 `rune::App`，`main.rs` 只負責 `run()`；測試用 `app_with(Options)`，把設定目錄和 log 目錄指到暫存資料夾。
   - `reader.rs`：讀 log 的執行緒。畫面用 `try_meter()` 拿數字，拿不到就先留著舊的，不等它。
   - `chat.rs`：聊天欄的啟用條件、翻譯執行緒，以及開關 llama-server。`Chat` 的鎖只短暫拿著，模型在跑或在讀 log 時不拿；畫面用 `try_lock`，拿不到就先留著舊的。exe 旁沒有 `llama\llama-server.exe`、設定目錄也沒有 `chat-engine.txt` 時，沒有聊天欄，也不解析聊天。
+  - `tray.rs`：系統匣圖示和「穿透」（滑鼠穿透到遊戲）的狀態，狀態列的按鈕、系統匣和視窗都跟著它。穿透開啟後視窗收不到點擊，只能從系統匣關掉；系統匣建不起來時不能打開。每次開 app 都是關的，不存檔。
   - `state.rs`：畫面的狀態和所有操作，每秒更新一次。選取規則在 `picks.rs`，欄寬在 `columns.rs`。
-  - `view/`：只負責畫，一欄一個檔。
+  - `view/`：只負責畫，一欄一個檔。視窗沒有標題列：`status.rs` 的狀態列空白處拖動視窗、右端是縮到最小和關閉，`mod.rs` 的 `resize_strips` 是四邊四角的縮放範圍。穿透開啟時狀態列不畫控制項。
   - `settings.rs`：設定檔。
 - `installer`：Windows 安裝檔的 NSIS 腳本和設定；同名的 Rust 套件沒有程式，只用來跑它的測試。
 
@@ -41,6 +42,9 @@ EverQuest Legends 的傷害統計（Rune 視窗 + Rust 核心）。只出 Window
 - `fight.rs`、`parse.rs`、`scan.rs`，以及 eql-log 的 `time.rs`、`hub.rs`、`tail.rs`，不用 `SystemTime` 或 `Instant`，時間一律取行首。
 - 一次只跟一個角色 log（`eqlog_<角色>_<伺服器>.txt`），不合併多個來源：`Hub` 只有一個 `Tail`，`is_you` 也只認一個角色。
 - 不改 `eql_log::tail::SCAN_BYTES`（8MB）和 `CLEAR_BYTES`（50MB）。
+
+- 視窗要同時是無邊框和透明，而且不要用 `App::titlebar`，也不要設 `undecorated_shadow`：這樣 Windows 才不會畫邊框、陰影和圓角。
+- 結束 app 用 `tx.close_window()`，不用 `quit()`：`quit()` 不跑 `on_close`，llama-server 會留著。
 
 ## Rune 的版本
 
@@ -80,6 +84,8 @@ Windows 的 socket 是 named pipe：`\\.\pipe\eql-dps`。只要看畫面長怎�
 
 `installer/tests/` 從 WSL 叫 Windows 真的編、真的裝，用測試專用的產品名稱，結束後清掉，不碰已經裝好的 EQL DPS。沒有 Windows 的機器（例如 Agent）上會標成略過。
 
+`nh208_overlay.rs` 也在這裡：它用 Windows 的 cargo 編 `app/examples/overlay_probe.rs`，從 PowerShell 量真的視窗（邊框、穿透樣式）。要量真視窗的測試照它寫。編譯快取留在 Windows 的 `%TEMP%\eql-dps-nh208-target`，可以刪，下次重編約四分鐘。
+
 ## 測試
 
 在 Linux 上跑 `cargo test --workspace`，不需要顯示器（`installer` 的測試要在 WSL 上才會跑）。第一次要編 Rune，約兩分鐘。
@@ -101,4 +107,4 @@ Windows 專用的程式可以在 Linux 上做型別檢查：`rustup target add x
 
 - `.navihub/test-unit` 跑整個 workspace 的 `cargo test`；`.navihub/test-e2e` 只跑整合測試檔（`crates/*/tests/*.rs`、`plugins/*/tests/*.rs`、`app/tests/*.rs`、`installer/tests/*.rs`）。兩支都經過 `.navihub/cargo-tap` 轉成 TAP。
 - 工單的驗收標準寫在測試函式名稱裡，用 `nh<N>_ac<M>`（例如 `fn toggle_persists_nh42_ac1()`），`cargo-tap` 會把它轉成 `[NH-42 AC1]`。
-- 新的 e2e 測試一律開新檔 `nh<N>_<主題>.rs`，放在它測的那個 crate 的 `tests/`：畫面放 `app/tests/`，戰鬥放 `crates/eql-core/tests/`，讀檔放 `crates/eql-log/tests/`，聊天放 `plugins/eql-chat/tests/`，安裝檔放 `installer/tests/`。不要加進已經有的測試檔。不需要畫面的測試不要放 `app/`，免得要先編 Rune。
+- 新的 e2e 測試一律開新檔 `nh<N>_<主題>.rs`，放在它測的那個 crate 的 `tests/`：畫面放 `app/tests/`，戰鬥放 `crates/eql-core/tests/`，讀檔放 `crates/eql-log/tests/`，聊天放 `plugins/eql-chat/tests/`，安裝檔和要量 Windows 真視窗的放 `installer/tests/`。不要加進已經有的測試檔。不需要畫面的測試不要放 `app/`，免得要先編 Rune。

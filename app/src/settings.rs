@@ -15,7 +15,7 @@ const LOOK: &str = "look.json";
 /// Under the local (not roaming) app data folder: the translation model is several GB.
 const MODELS: &str = "models";
 
-pub const OPACITY_MIN: u8 = 15;
+pub const OPACITY_MIN: u8 = 0;
 pub const OPACITY_MAX: u8 = 100;
 const OPACITY_DEFAULT: u8 = 82;
 
@@ -150,9 +150,9 @@ mod tests {
     #[test]
     fn a_look_file_with_bad_values_is_repaired() {
         let settings = temp("bad-look");
-        settings.write(LOOK, r#"{"opacity": 3, "columns": {"fights": {"on": false, "weight": -4}, "lists": {"on": false}, "person": {"on": false}}}"#);
+        settings.write(LOOK, r#"{"opacity": 130, "columns": {"fights": {"on": false, "weight": -4}, "lists": {"on": false}, "person": {"on": false}}}"#);
         let look = settings.look(false);
-        assert_eq!(look.opacity, OPACITY_MIN);
+        assert_eq!(look.opacity, OPACITY_MAX);
         assert_eq!(look.columns, Columns { fights: Column { on: false, weight: 18.0 }, ..look.columns.clone() });
         assert_eq!(look.columns.shown().len(), 1);
         settings.write(LOOK, "{\"opacity\": ");
