@@ -1,0 +1,18 @@
+#!/usr/bin/env bash
+# Unit tests (TAP), run by the runner for `navihub-runner ticket test unit`:
+# the whole root workspace (`cargo test`), turned into TAP by cargo-tap.
+set -uo pipefail
+cd "$(dirname "$0")/.."
+[[ -f $HOME/.cargo/env ]] && . "$HOME/.cargo/env"
+out=$(cargo test --workspace --no-fail-fast 2>&1)
+code=$?
+python3 .navihub/cargo-tap <<<"$out"
+tap=$?
+if ((code != 0)); then
+	# cargo-tap shows failed tests only; a build error has to be printed here.
+	errors=$(grep -E -A 12 '^error' <<<"$out" | head -80)
+	echo "# cargo test exited $code"
+	sed 's/^/# /' <<<"${errors:-$(tail -40 <<<"$out")}"
+	exit "$code"
+fi
+exit "$tap"

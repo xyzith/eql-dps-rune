@@ -1,0 +1,17 @@
+[workspace]
+members = ["crates/eql-log", "crates/eql-core", "plugins/eql-chat", "app"]
+resolver = "2"
+
+# Rune is large: no debug info for dependencies keeps a fresh checkout's build short and small.
+[profile.dev.package."*"]
+debug = false
+
+# NH-181: the log scan runs every line through regex; keep `cargo test` fast.
+[profile.dev.package.regex]
+opt-level = 3
+
+[profile.dev.package.regex-automata]
+opt-level = 3
+
+[profile.dev.package.regex-syntax]
+opt-level = 3

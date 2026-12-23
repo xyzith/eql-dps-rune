@@ -1,0 +1,19 @@
+[package]
+name = "eql-chat"
+version = "0.1.0"
+edition = "2021"
+
+# The only crate that opens a network socket: to a translation server on this machine,
+# and to Hugging Face for the one pinned model file (`model.rs`). Chat text stays on this machine.
+[dependencies]
+eql-log = { path = "../../crates/eql-log" }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+sha2 = "0.10"
+ureq = { version = "2", default-features = false, features = ["json"] }
+
+# A job object that kills a spawned llama-server when the app dies, even by Task Manager or rebuild.ps1.
+[target.'cfg(windows)'.dependencies]
+# HTTPS for the model download goes through Windows' own TLS (schannel). Nothing to compile in C.
+ureq = { version = "2", default-features = false, features = ["json", "native-tls"] }
+windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_Security", "Win32_System_JobObjects", "Win32_System_Threading"] }

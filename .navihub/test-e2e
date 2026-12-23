@@ -1,0 +1,57 @@
+#!/usr/bin/env bash
+# E2E tests (TAP), run by the runner for `navihub-runner ticket test e2e`.
+# e2e here = the integration test files crates/*/tests/*.rs, plugins/*/tests/*.rs
+# and app/tests/*.rs (`--list` prints them). The app's run without a window, on
+# Rune's headless runtime.
+# A ticket's new e2e tests go in a new file there. Name a test after the
+# criterion it proves with `nh<N>_ac<M>` in the function name
+# (`fn toggle_persists_nh42_ac1()`); cargo-tap shows it as `[NH-42 AC1]`.
+# File arguments (relative to the repo root) run only those files.
+set -uo pipefail
+cd "$(dirname "$0")/.."
+[[ -f $HOME/.cargo/env ]] && . "$HOME/.cargo/env"
+files=()
+while IFS= read -r -d '' f; do files+=("$f"); done < <(
+	LC_ALL=C bash -c 'shopt -s nullglob
+		for f in crates/*/tests/*.rs plugins/*/tests/*.rs app/tests/*.rs; do printf "%s\0" "$f"; done'
+)
+if ((${#files[@]} == 0)); then
+	echo "test-e2e: no e2e files found (crates/*/tests/*.rs, plugins/*/tests/*.rs, app/tests/*.rs)" >&2
+	exit 1
+fi
+if [[ ${1:-} == --list ]]; then
+	printf '%s\n' "${files[@]}"
+	exit 0
+fi
+pick=("${files[@]}")
+if (($#)); then
+	pick=()
+	for f in "$@"; do
+		f=${f#./}
+		found=
+		for g in "${files[@]}"; do [[ $g == "$f" ]] && found=1 && break; done
+		if [[ -z $found ]]; then
+			echo "not on the e2e list (--list prints it): $f" >&2
+			exit 1
+		fi
+		pick+=("$f")
+	done
+fi
+out=
+code=0
+for f in "${pick[@]}"; do
+	dir=${f%/tests/*}
+	pkg=$(sed -n 's/^name *= *"\(.*\)"/\1/p' "$dir/Cargo.toml" | head -1)
+	one=$(cargo test --no-fail-fast -p "$pkg" --test "$(basename "$f" .rs)" 2>&1) || code=$?
+	out+=$one$'\n'
+done
+python3 .navihub/cargo-tap <<<"$out"
+tap=$?
+if ((code != 0)); then
+	# cargo-tap shows failed tests only; a build error has to be printed here.
+	errors=$(grep -E -A 12 '^error' <<<"$out" | head -80)
+	echo "# cargo test exited $code"
+	sed 's/^/# /' <<<"${errors:-$(tail -40 <<<"$out")}"
+	exit "$code"
+fi
+exit "$tap"

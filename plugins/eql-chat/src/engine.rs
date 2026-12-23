@@ -1,0 +1,462 @@
+use std::path::{Path, PathBuf};
+use std::process::{Child, Command, Stdio};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::Mutex;
+use std::time::Duration;
+
+use serde_json::{json, Value};
+
+use crate::translate::Engine;
+
+/// The chat plugin's only setting, in the app config directory. It is optional: without it the app
+/// uses the llama-server the installer bundled (see `model::bundled`). When present it wins. Either
+///
+/// ```text
+/// server=C:\llama\llama-server.exe      # EQL DPS starts this llama-server
+/// gguf=C:\llama\Qwen2.5-7B-Instruct-Q4_K_M.gguf
+/// port=8765
+/// gpu_layers=99
+/// ```
+///
+/// or `url=http://127.0.0.1:11434` plus `model=...` for a server that is already running.
+pub const CONFIG_FILE: &str = "chat-engine.txt";
+
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Config {
+    /// Start `server` with `gguf` on `port`, and stop it when the app exits.
+    Spawn { server: PathBuf, gguf: PathBuf, port: u16, gpu_layers: u32 },
+    /// Talk to a server someone else runs.
+    Remote { url: String, model: String },
+}
+
+pub const DEFAULT_PORT: u16 = 8765;
+
+impl Config {
+    pub fn parse(text: &str) -> Result<Config, String> {
+        let mut server = None;
+        let mut gguf = None;
+        let mut port = DEFAULT_PORT;
+        let mut gpu_layers = 99;
+        let mut url = None;
+        let mut model = String::new();
+        for raw in text.lines() {
+            let line = raw.trim();
+            if line.is_empty() || line.starts_with('#') {
+                continue;
+            }
+            let Some((key, value)) = line.split_once('=') else {
+                return Err(format!("看不懂這行：{line}"));
+            };
+            let value = value.trim().trim_matches('"');
+            match key.trim() {
+                "server" => server = Some(PathBuf::from(value)),
+                "gguf" => gguf = Some(PathBuf::from(value)),
+                "port" => port = value.parse().map_err(|_| format!("port 不是數字：{value}"))?,
+                "gpu_layers" => gpu_layers = value.parse().map_err(|_| format!("gpu_layers 不是數字：{value}"))?,
+                "url" => url = Some(value.trim_end_matches('/').to_string()),
+                "model" => model = value.to_string(),
+                other => return Err(format!("不認得的設定：{other}")),
+            }
+        }
+        if let Some(url) = url {
+            if !url.starts_with("http://127.0.0.1") && !url.starts_with("http://localhost") {
+                return Err("url 只能是這台電腦（127.0.0.1 或 localhost）".into());
+            }
+            return Ok(Config::Remote { url, model });
+        }
+        match (server, gguf) {
+            (Some(server), Some(gguf)) => Ok(Config::Spawn { server, gguf, port, gpu_layers }),
+            _ => Err("要嘛填 server 和 gguf，要嘛填 url".into()),
+        }
+    }
+
+    pub fn base_url(&self) -> String {
+        match self {
+            Config::Spawn { port, .. } => format!("http://127.0.0.1:{port}"),
+            Config::Remote { url, .. } => url.clone(),
+        }
+    }
+
+    pub fn spawn_args(&self) -> Option<Vec<String>> {
+        let Config::Spawn { gguf, port, gpu_layers, .. } = self else {
+            return None;
+        };
+        Some(vec![
+            "-m".into(),
+            gguf.display().to_string(),
+            "--host".into(),
+            "127.0.0.1".into(),
+            "--port".into(),
+            port.to_string(),
+            "-ngl".into(),
+            gpu_layers.to_string(),
+            "-c".into(),
+            "2048".into(),
+            "--parallel".into(),
+            "1".into(),
+        ])
+    }
+
+    /// One short label for the window.
+    pub fn label(&self) -> String {
+        match self {
+            Config::Spawn { gguf, .. } => {
+                // Unix Path keeps `\`, so a Windows path is split by hand.
+                let path = gguf.display().to_string();
+                let name = path.rsplit(['\\', '/']).next().unwrap_or("");
+                let stem = name.strip_suffix(".gguf").unwrap_or(name);
+                if stem.is_empty() { "llama-server".into() } else { stem.to_string() }
+            }
+            Config::Remote { model, url } if model.is_empty() => url.clone(),
+            Config::Remote { model, .. } => model.clone(),
+        }
+    }
+}
+
+/// The manual config if `chat-engine.txt` exists, else the bundled one. Nothing is written.
+pub fn read_config(dir: &Path, bundled: Option<&Config>) -> Result<Config, String> {
+    let file = dir.join(CONFIG_FILE);
+    match std::fs::read_to_string(&file) {
+        Ok(text) => Config::parse(&text).map_err(|err| format!("{}：{err}", file.display())),
+        Err(_) => bundled.cloned().ok_or_else(|| format!("沒有安裝聊天翻譯，也沒有 {}", file.display())),
+    }
+}
+
+/// Chat is on when the installer bundled a server or someone wrote `chat-engine.txt`.
+/// Off means no chat column, no log parsing for chat, and no server on the GPU.
+pub fn enabled(dir: &Path, bundled: Option<&Config>) -> bool {
+    bundled.is_some() || dir.join(CONFIG_FILE).is_file()
+}
+
+/// The model's reply text, without a Qwen3 `<think>` block.
+pub fn reply_text(body: &Value) -> Option<String> {
+    let content = body.get("choices")?.get(0)?.get("message")?.get("content")?.as_str()?;
+    let content = match content.find("</think>") {
+        Some(end) => &content[end + "</think>".len()..],
+        None => content,
+    };
+    Some(content.trim().to_string())
+}
+
+pub fn request_body(model: &str, system: &str, shots: &[(&str, &str)], user: &str) -> Value {
+    let mut messages = vec![json!({"role": "system", "content": system})];
+    for (asked, answered) in shots {
+        messages.push(json!({"role": "user", "content": asked}));
+        messages.push(json!({"role": "assistant", "content": answered}));
+    }
+    messages.push(json!({"role": "user", "content": user}));
+    json!({
+        "model": model,
+        "messages": messages,
+        "temperature": 0.1,
+        "max_tokens": 160,
+        "stream": false,
+        "chat_template_kwargs": {"enable_thinking": false},
+    })
+}
+
+/// Puts a spawned server in a job that dies with this process, so a forced quit leaves no server behind.
+#[cfg(windows)]
+fn tie_to_this_process(child: &Child) {
+    use std::os::windows::io::AsRawHandle;
+    use std::sync::OnceLock;
+    use windows_sys::Win32::System::JobObjects::{
+        AssignProcessToJobObject, CreateJobObjectW, JobObjectExtendedLimitInformation, SetInformationJobObject,
+        JOBOBJECT_EXTENDED_LIMIT_INFORMATION, JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE,
+    };
+    // The handle is never closed on purpose: Windows closes it when this process ends, and that kills the job.
+    static JOB: OnceLock<usize> = OnceLock::new();
+    let job = *JOB.get_or_init(|| unsafe {
+        let job = CreateJobObjectW(std::ptr::null(), std::ptr::null());
+        if job.is_null() {
+            return 0;
+        }
+        let mut info: JOBOBJECT_EXTENDED_LIMIT_INFORMATION = std::mem::zeroed();
+        info.BasicLimitInformation.LimitFlags = JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE;
+        SetInformationJobObject(
+            job,
+            JobObjectExtendedLimitInformation,
+            &info as *const _ as *const core::ffi::c_void,
+            std::mem::size_of::<JOBOBJECT_EXTENDED_LIMIT_INFORMATION>() as u32,
+        );
+        job as usize
+    });
+    if job != 0 {
+        unsafe {
+            AssignProcessToJobObject(job as _, child.as_raw_handle() as _);
+        }
+    }
+}
+
+#[cfg(not(windows))]
+fn tie_to_this_process(_child: &Child) {}
+
+/// A local OpenAI-compatible server. In spawn mode the child starts on the first request.
+pub struct Local {
+    config: Config,
+    child: Mutex<Option<Child>>,
+    /// Set by `stop`. After it no new server starts, so app exit cannot race a queued job.
+    stopped: AtomicBool,
+    /// How long a spawned server gets to load the model.
+    pub load_wait: Duration,
+}
+
+impl Local {
+    pub fn new(config: Config) -> Self {
+        Self { config, child: Mutex::new(None), stopped: AtomicBool::new(false), load_wait: Duration::from_secs(180) }
+    }
+
+    pub fn config(&self) -> &Config {
+        &self.config
+    }
+
+    fn healthy(&self) -> bool {
+        let url = format!("{}/health", self.config.base_url());
+        matches!(ureq::get(&url).timeout(Duration::from_secs(2)).call(), Ok(resp) if resp.status() == 200)
+    }
+
+    /// Starts the server if this engine owns it and nothing answers yet, then waits for `/health`.
+    /// A server already answering on the port is used as is (it may be one an earlier run left behind).
+    /// The child lock is not held while the model loads, so `stop` never waits on a load.
+    pub fn ensure_ready(&self) -> Result<(), String> {
+        let Config::Spawn { server, .. } = &self.config else {
+            return Ok(());
+        };
+        if self.stopped.load(Ordering::SeqCst) {
+            return Err("翻譯已停止".into());
+        }
+        {
+            let mut child = self.child.lock().map_err(|_| "llama-server 狀態壞了".to_string())?;
+            if let Some(running) = child.as_mut() {
+                if matches!(running.try_wait(), Ok(None)) && self.healthy() {
+                    return Ok(());
+                }
+            }
+            if child.is_none() {
+                if self.healthy() {
+                    return Ok(());
+                }
+                let mut command = Command::new(server);
+                command
+                    .args(self.config.spawn_args().unwrap_or_default())
+                    .stdin(Stdio::null())
+                    .stdout(Stdio::null())
+                    .stderr(Stdio::null());
+                #[cfg(windows)]
+                {
+                    use std::os::windows::process::CommandExt;
+                    const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+                    command.creation_flags(CREATE_NO_WINDOW);
+                }
+                let started = command.spawn().map_err(|err| format!("開不了 {}：{err}", server.display()))?;
+                tie_to_this_process(&started);
+                *child = Some(started);
+            }
+        }
+        let step = Duration::from_millis(500);
+        let mut waited = Duration::ZERO;
+        while waited < self.load_wait {
+            {
+                let mut child = self.child.lock().map_err(|_| "llama-server 狀態壞了".to_string())?;
+                let Some(running) = child.as_mut() else {
+                    return Err("llama-server 已停止".into());
+                };
+                if let Ok(Some(status)) = running.try_wait() {
+                    *child = None;
+                    return Err(format!("llama-server 結束了（{status}），檢查 gguf 路徑和顯卡驅動"));
+                }
+            }
+            if self.healthy() {
+                return Ok(());
+            }
+            std::thread::sleep(step);
+            waited += step;
+        }
+        self.kill();
+        Err("模型載入超過時間".into())
+    }
+
+    /// Kills a server this engine started, and refuses to start another. A server it found running is left alone.
+    pub fn stop(&self) {
+        self.stopped.store(true, Ordering::SeqCst);
+        self.kill();
+    }
+
+    fn kill(&self) {
+        if let Ok(mut child) = self.child.lock() {
+            if let Some(mut running) = child.take() {
+                let _ = running.kill();
+                let _ = running.wait();
+            }
+        }
+    }
+}
+
+impl Engine for Local {
+    fn complete(&self, system: &str, shots: &[(&str, &str)], user: &str) -> Result<String, String> {
+        self.ensure_ready()?;
+        let model = match &self.config {
+            Config::Remote { model, .. } => model.as_str(),
+            Config::Spawn { .. } => "local",
+        };
+        let url = format!("{}/v1/chat/completions", self.config.base_url());
+        let response = ureq::post(&url).timeout(Duration::from_secs(60)).send_json(request_body(model, system, shots, user));
+        let body: Value = match response {
+            Ok(resp) => resp.into_json().map_err(|err| format!("回應看不懂：{err}"))?,
+            Err(ureq::Error::Status(code, resp)) => {
+                let detail = resp.into_string().unwrap_or_default();
+                return Err(format!("伺服器回 {code}：{}", detail.chars().take(120).collect::<String>()));
+            }
+            Err(err) => return Err(format!("連不上 {}：{err}", self.config.base_url())),
+        };
+        reply_text(&body).ok_or_else(|| "回應裡沒有譯文".into())
+    }
+}
+
+impl Drop for Local {
+    fn drop(&mut self) {
+        self.stop();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::io::{BufRead, BufReader, Read, Write};
+    use std::net::TcpListener;
+
+    #[test]
+    fn spawn_config_and_its_arguments() {
+        let config = Config::parse(
+            "# comment\nserver=C:\\llama\\llama-server.exe\ngguf=\"C:\\llama\\Qwen2.5-1.5B-Instruct-Q4_K_M.gguf\"\nport=9000\n",
+        )
+        .unwrap();
+        assert_eq!(config.base_url(), "http://127.0.0.1:9000");
+        assert_eq!(config.label(), "Qwen2.5-1.5B-Instruct-Q4_K_M");
+        let args = config.spawn_args().unwrap();
+        assert!(args.windows(2).any(|pair| pair == ["--host", "127.0.0.1"]));
+        assert!(args.windows(2).any(|pair| pair == ["-ngl", "99"]));
+        assert!(args.windows(2).any(|pair| pair == ["--port", "9000"]));
+    }
+
+    #[test]
+    fn remote_config_stays_on_this_machine() {
+        let config = Config::parse("url=http://127.0.0.1:11434/\nmodel=qwen2.5:1.5b").unwrap();
+        assert_eq!(config, Config::Remote { url: "http://127.0.0.1:11434".into(), model: "qwen2.5:1.5b".into() });
+        assert!(config.spawn_args().is_none());
+        assert!(Config::parse("url=https://api.example.com").is_err());
+        assert!(Config::parse("server=x.exe").is_err());
+        assert!(Config::parse("colour=blue").is_err());
+        assert!(Config::parse("# only comments\n# url=http://127.0.0.1:1").is_err());
+    }
+
+    #[test]
+    fn the_file_wins_over_the_bundled_server_and_nothing_is_written() {
+        let dir = std::env::temp_dir().join(format!("eql-chat-config-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let bundled = Config::Spawn {
+            server: PathBuf::from("llama/llama-server.exe"),
+            gguf: PathBuf::from("models/m.gguf"),
+            port: DEFAULT_PORT,
+            gpu_layers: 99,
+        };
+        assert!(!enabled(&dir, None));
+        assert!(read_config(&dir, None).unwrap_err().contains("沒有安裝"));
+        assert!(!dir.join(CONFIG_FILE).exists());
+        assert!(enabled(&dir, Some(&bundled)));
+        assert_eq!(read_config(&dir, Some(&bundled)).unwrap(), bundled);
+        std::fs::write(dir.join(CONFIG_FILE), "url=http://127.0.0.1:11434\nmodel=m").unwrap();
+        assert!(enabled(&dir, None));
+        assert_eq!(read_config(&dir, Some(&bundled)).unwrap().base_url(), "http://127.0.0.1:11434");
+        std::fs::write(dir.join(CONFIG_FILE), "colour=blue").unwrap();
+        assert!(read_config(&dir, Some(&bundled)).unwrap_err().contains(CONFIG_FILE));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn reply_drops_a_think_block() {
+        let body = json!({"choices": [{"message": {"content": "<think>\n</think>\n\n有人要去嗎"}}]});
+        assert_eq!(reply_text(&body).unwrap(), "有人要去嗎");
+        assert!(reply_text(&json!({"error": "x"})).is_none());
+    }
+
+    /// One HTTP exchange with a fake server on a free port.
+    #[test]
+    fn remote_engine_posts_the_chat_request() {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let port = listener.local_addr().unwrap().port();
+        let server = std::thread::spawn(move || {
+            let (mut stream, _) = listener.accept().unwrap();
+            let mut reader = BufReader::new(stream.try_clone().unwrap());
+            let mut request_line = String::new();
+            reader.read_line(&mut request_line).unwrap();
+            let mut length = 0usize;
+            loop {
+                let mut header = String::new();
+                reader.read_line(&mut header).unwrap();
+                if header.trim().is_empty() {
+                    break;
+                }
+                if let Some(value) = header.to_ascii_lowercase().strip_prefix("content-length:") {
+                    length = value.trim().parse().unwrap();
+                }
+            }
+            let mut body = vec![0u8; length];
+            reader.read_exact(&mut body).unwrap();
+            let reply = r#"{"choices":[{"message":{"role":"assistant","content":"大家辛苦了"}}]}"#;
+            write!(
+                stream,
+                "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{reply}",
+                reply.len()
+            )
+            .unwrap();
+            (request_line, String::from_utf8(body).unwrap())
+        });
+        let engine = Local::new(Config::Remote { url: format!("http://127.0.0.1:{port}"), model: "m".into() });
+        assert_eq!(engine.complete("sys", &[("gj", "做得好")], "good job all").unwrap(), "大家辛苦了");
+        let (request_line, body) = server.join().unwrap();
+        assert!(request_line.starts_with("POST /v1/chat/completions"));
+        let body: Value = serde_json::from_str(&body).unwrap();
+        assert_eq!(body["model"], "m");
+        assert_eq!(body["messages"][1]["content"], "gj");
+        assert_eq!(body["messages"][2]["role"], "assistant");
+        assert_eq!(body["messages"][3]["content"], "good job all");
+    }
+
+    #[test]
+    fn nobody_listening_is_an_error_not_a_hang() {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let port = listener.local_addr().unwrap().port();
+        drop(listener);
+        let engine = Local::new(Config::Remote { url: format!("http://127.0.0.1:{port}"), model: String::new() });
+        assert!(engine.complete("sys", &[], "hi there").unwrap_err().contains("連不上"));
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_server_that_exits_is_reported_and_forgotten() {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let port = listener.local_addr().unwrap().port();
+        drop(listener);
+        let engine = Local::new(Config::Spawn {
+            server: PathBuf::from("/bin/false"),
+            gguf: PathBuf::from("none.gguf"),
+            port,
+            gpu_layers: 0,
+        });
+        let err = engine.ensure_ready().unwrap_err();
+        assert!(err.contains("結束了"), "{err}");
+        assert!(engine.child.lock().unwrap().is_none());
+        let missing = Local::new(Config::Spawn {
+            server: PathBuf::from("/no/such/llama-server"),
+            gguf: PathBuf::from("none.gguf"),
+            port,
+            gpu_layers: 0,
+        });
+        assert!(missing.ensure_ready().unwrap_err().contains("開不了"));
+        missing.stop();
+        assert!(missing.ensure_ready().unwrap_err().contains("已停止"));
+    }
+}

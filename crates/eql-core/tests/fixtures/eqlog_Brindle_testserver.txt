@@ -1,0 +1,44 @@
+[Sat Dec 19 09:50:00 2026] You have entered The Frozen Vale.
+[Sat Dec 19 09:50:02 2026] Corvane has joined the group.
+[Sat Dec 19 09:50:03 2026] Mirel has joined the group.
+[Sat Dec 19 09:51:00 2026] You slash an old wolf for 999 points of damage.
+[Sat Dec 19 09:51:01 2026] Mirel healed Brindle for 888 hit points by Light Healing.
+[Sat Dec 19 09:51:02 2026] You have slain an old wolf!
+[Sat Dec 19 10:00:00 2026] Gobaner told you, 'Attacking a frost giant scout Master.'
+[Sat Dec 19 10:00:01 2026] You slash a frost giant scout for 120 points of damage.
+[Sat Dec 19 10:00:01 2026] Mirel healed Corvane for 40 (100) hit points by Light Healing.
+[Sat Dec 19 10:00:02 2026] You kick a frost giant scout for 30 points of damage.
+[Sat Dec 19 10:00:02 2026] Corvane hit a frost giant scout for 310 points of cold damage by Ice Comet.
+[Sat Dec 19 10:00:03 2026] A frost giant scout hits YOU for 75 points of damage.
+[Sat Dec 19 10:00:03 2026] A frost giant scout is pierced by YOUR thorns for 12 points of non-melee damage.
+[Sat Dec 19 10:00:04 2026] Gobaner bites a frost giant scout for 45 points of damage.
+[Sat Dec 19 10:00:04 2026] Mirel`s warder claws a frost giant scout for 28 points of damage.
+[Sat Dec 19 10:00:05 2026] A frost giant scout has taken 22 damage from your Creeping Rot.
+[Sat Dec 19 10:00:05 2026] A frost giant scout has taken 17 damage from Swarming Gnats by Mirel.
+[Sat Dec 19 10:00:06 2026] You shoot a frost giant scout for 64 points of damage. (Critical)
+[Sat Dec 19 10:00:06 2026] Dunstan slashes a frost giant scout for 51 points of damage.
+[Sat Dec 19 10:00:07 2026] A frost giant scout tries to hit YOU, but YOU dodge!
+[Sat Dec 19 10:00:07 2026] Mirel healed Brindle over time for 60 hit points by Regrowth.
+[Sat Dec 19 10:00:08 2026] You healed Brindle for 25 (25) hit points by Salve.
+[Sat Dec 19 10:00:08 2026] You try to slash a frost giant scout, but miss!
+[Sat Dec 19 10:00:09 2026] Corvane slashes a frost giant scout for 88 points of damage.
+[Sat Dec 19 10:00:09 2026] You have slain a frost giant scout!
+[Sat Dec 19 10:00:20 2026] Mirel healed Corvane for 500 hit points by Greater Healing.
+[Sat Dec 19 10:00:21 2026] Corvane says, 'next one'
+[Sat Dec 19 10:01:00 2026] Corvane slashes Lady Vexira for 140 points of damage.
+[Sat Dec 19 10:01:01 2026] You slash Lady Vexira for 101 points of damage.
+[Sat Dec 19 10:01:01 2026] Lady Vexira hits Corvane for 210 points of damage.
+[Sat Dec 19 10:01:02 2026] You slash an ice sentinel for 57 points of damage.
+[Sat Dec 19 10:01:02 2026] Mirel healed Corvane for 180 (250) hit points by Greater Healing.
+[Sat Dec 19 10:01:03 2026] You hit yourself for 33 points of unresistable damage by Cannibalization I.
+[Sat Dec 19 10:01:04 2026] Mirel hit Lady Vexira for 205 points of magic damage by Lightning Strike.
+[Sat Dec 19 10:01:04 2026] Corvane healed Corvane for 35 hit points by Mending.
+[Sat Dec 19 10:01:05 2026] Dunstan slashes a snow hare for 9 points of damage.
+[Sat Dec 19 10:01:06 2026] Lady Vexira healed Lady Vexira for 400 hit points by Dark Mending.
+[Sat Dec 19 10:01:07 2026] Gobaner bites Lady Vexira for 39 points of damage.
+[Sat Dec 19 10:01:07 2026] Lady Vexira has been slain by Gobaner!
+[Sat Dec 19 10:01:30 2026] You have entered The Hollow Keep.
+[Sat Dec 19 10:02:00 2026] You backstab a hollow knight for 256 points of damage.
+[Sat Dec 19 10:02:02 2026] Corvane hit a hollow knight for 77 points of fire damage by Flame Lick.
+[Sat Dec 19 10:02:03 2026] Corvane healed Brindle for 90 hit points by Mending.
+[Sat Dec 19 10:02:03 2026] You healed Corvane over time for 15 (20) hit points by Salve.

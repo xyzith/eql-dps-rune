@@ -1,0 +1,75 @@
+#!/usr/bin/env python3
+"""Turn `cargo test` output (stdin) into TAP (stdout).
+
+A test whose function name holds `nh<N>_ac<M>` (several allowed) gets the
+navihub tag `[NH-N ACM]` appended, since Rust names cannot hold brackets:
+`fn toggle_persists_nh42_ac1()` -> `toggle persists [NH-42 AC1]`.
+Exit code: 1 when a test failed or cargo printed no results, else 0.
+"""
+import re
+import sys
+
+lines = sys.stdin.read().splitlines()
+target = ""
+results = []  # (name, status)
+details = {}  # name -> stdout block
+current = None
+for line in lines:
+    m = re.match(r"\s*Running (?:unittests )?(\S+)", line)
+    if m:
+        target = m.group(1)
+        continue
+    m = re.match(r"\s*Doc-tests (\S+)", line)
+    if m:
+        target = "doc " + m.group(1)
+        continue
+    m = re.match(r"^test (.+?) \.\.\. (ok|FAILED|ignored)\b", line)
+    if m:
+        results.append((target, m.group(1), m.group(2)))
+        continue
+    m = re.match(r"^---- (.+?) stdout ----$", line)
+    if m:
+        current = m.group(1)
+        details[current] = []
+        continue
+    if current is not None:
+        if line.startswith("failures:") or line.startswith("test result:"):
+            current = None
+        else:
+            details[current].append(line)
+
+
+def label(target, name):
+    tags = re.findall(r"nh(\d+)_ac(\d+)", name)
+    short = re.sub(r"_?nh\d+_ac\d+", "", name)
+    out = f"{target} {short}".strip()
+    if tags:
+        out += " " + " ".join(f"[NH-{n} AC{a}]" for n, a in tags)
+    return out.replace("#", "\\#")
+
+
+print("TAP version 13")
+failed = skipped = 0
+for i, (target, name, status) in enumerate(results, 1):
+    text = label(target, name)
+    if status == "ok":
+        print(f"ok {i} - {text}")
+    elif status == "ignored":
+        skipped += 1
+        print(f"ok {i} - {text} # SKIP ignored")
+    else:
+        failed += 1
+        print(f"not ok {i} - {text}")
+        print("  ---")
+        print("  output: |")
+        for d in details.get(name, [])[-40:]:
+            print("    " + d)
+        print("  ...")
+print(f"1..{len(results)}")
+print(f"# tests {len(results)}")
+print(f"# pass {len(results) - failed - skipped}")
+print(f"# fail {failed}")
+print(f"# skipped {skipped}")
+if not results:
+    print("Bail out! cargo printed no test results (build failed?)")
+sys.exit(1 if failed or not results else 0)

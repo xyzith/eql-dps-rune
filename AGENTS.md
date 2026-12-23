@@ -1,0 +1,75 @@
+# eql-dps-rune
+
+EverQuest Legends 的傷害統計（Rune 視窗 + Rust 核心）。只出 Windows 版，Linux 只用來跑測試，不做 Web。
+
+戰鬥怎麼算，以程式和 `crates/eql-core` 的測試為準。核心 crates 搬自 eql-dps（1276eb3），`crates/eql-core/tests/nh187_same_result_as_eql_dps.rs` 釘住它當時的結果。
+
+## 結構
+
+一個 Cargo workspace：
+
+- `crates/eql-log`：讀檔（`Tail`）、行首時間、找 log、`Hub` 和 `LogPlugin`。只讀一次檔，再把每一行分給各外掛。不放遊戲規則。
+- `crates/eql-core`：戰鬥外掛 `Dps`，負責解析、算場次、產生畫面資料。資料流是 `Hub::poll` → `Dps::lines` → `Session::push_line` → `Meter::ui` → `snapshot::view`。開檔時的戰鬥掃描在 `scan.rs`。`Meter` 是 `Hub` 加上 `Dps`，其他外掛透過 `open_path_with` / `poll_with` 一起收行。畫面要多一個數字：在 `snapshot.rs` 算好，app 不重算。
+- `plugins/eql-chat`：聊天外掛 `Chat`，負責公會和隊伍頻道的解析，以及雙向翻譯。翻譯靠這台電腦上的 llama-server（只准 `127.0.0.1` / `localhost`）。頻道格式集中在 `parse.rs` 的 `OTHERS` / `MINE` 兩張表。整個專案只有這個 crate 會連網。
+- `app`：Rune 視窗，套件和執行檔都叫 `eql-dps`。`src/lib.rs` 的 `app()` 組好 `rune::App`，`main.rs` 只負責 `run()`，測試用同一個 `app()`。目前是空視窗，還沒接上面三個 crate。
+
+`crates/` 和 `plugins/` 不得依賴 Rune。
+
+## 不要做
+
+- 不讀遊戲記憶體，不用 `ReadProcessMemory`。
+- 場次和聊天都不寫進磁碟，不加資料庫。
+- Rune 預設會把編好的 GPU pipeline 存到磁碟，`app()` 用 `.pipeline_cache(false)` 關掉，不要拿掉。
+- 不把聊天送到這台電腦以外的地方，也不接雲端翻譯 API。唯一的對外連線是 `plugins/eql-chat/src/model.rs` 從 `https://huggingface.co/` 下載寫死的模型檔（網址釘在 commit，核對大小和 sha256），不要加別的。
+- `fight.rs`、`parse.rs`、`scan.rs`，以及 eql-log 的 `time.rs`、`hub.rs`、`tail.rs`，不用 `SystemTime` 或 `Instant`，時間一律取行首。
+- 一次只跟一個角色 log（`eqlog_<角色>_<伺服器>.txt`），不合併多個來源：`Hub` 只有一個 `Tail`，`is_you` 也只認一個角色。
+- 不改 `eql_log::tail::SCAN_BYTES`（8MB）和 `CLEAR_BYTES`（50MB）。
+
+## Rune 的版本
+
+Rune 是 pre-release，用 git 依賴釘住 `dev` 的一個 rev（`app/Cargo.toml`）。`Cargo.lock` 要進 git。換版本時：
+
+1. 改 `app/Cargo.toml` 的 `rev`。所有 Rune 套件（例如以後加的 `rune-kit`）用同一個網址和同一個 `rev`，不然 cargo 會編兩份 Rune。
+2. `rust-toolchain.toml` 的 `channel` 改成那個 rev 的 `rust-toolchain.toml` 寫的版本。
+3. 看 Rune 的 `CHANGELOG.md`，跑 `cargo test --workspace`，把 `Cargo.lock` 一起 commit。
+
+查 API：Rune 原始碼在 `~/.cargo/git/checkouts/rune-*/<rev 前幾碼>/`，`docs/api-index.md` 列出 `App`、`El`、`Cx`、`Tx` 的方法，先查再寫。
+
+## 檢查執行中的 app
+
+debug 版可以開 inspect socket，用 `rune` CLI 看元素樹、截圖、點擊和按鍵：
+
+```bash
+# 裝 CLI，rev 和 app/Cargo.toml 一樣
+cargo install --git https://github.com/anomalyco/rune --rev <rev> rune-cli
+# 開視窗；沒有桌面的 Linux 加 --realtime，就不開視窗
+cargo run -- --inspect-socket /tmp/eql-dps.sock
+# 給 agent 用的 MCP（stdio）
+rune inspect mcp --socket /tmp/eql-dps.sock
+# 或直接下指令
+rune inspect --socket /tmp/eql-dps.sock tree
+```
+
+Windows 的 socket 是 named pipe：`\\.\pipe\eql-dps`。只要看畫面長怎樣：`cargo run -- --snap out.png --settle`，不用開視窗。
+
+## 測試
+
+在 Linux 上跑 `cargo test --workspace`，不需要顯示器。第一次要編 Rune，約兩分鐘。
+
+app 的測試不開視窗，用 Rune 的 headless runtime：
+
+```rust
+let mut rt = eql_dps::app().headless_runtime((960.0, 600.0), rune::Env::default());
+rt.frame(0.0); // 畫第一個 frame
+let tree = rt.accessibility_json(); // 根節點是視窗，名字就是標題；畫面上的東西在 children
+```
+
+元素有 `.key("…")` 就能用 `rt.find("…")` 找到位置、`rt.click("…")` 點它，動作之後再呼叫 `rt.frame(1.0 / 60.0)`。
+
+Windows 專用的程式可以在 Linux 上做型別檢查：`rustup target add x86_64-pc-windows-msvc`，然後 `cargo check -p eql-dps --target x86_64-pc-windows-msvc`。
+
+## navihub 工單
+
+- `.navihub/test-unit` 跑整個 workspace 的 `cargo test`；`.navihub/test-e2e` 只跑整合測試檔（`crates/*/tests/*.rs`、`plugins/*/tests/*.rs`、`app/tests/*.rs`）。兩支都經過 `.navihub/cargo-tap` 轉成 TAP。
+- 工單的驗收標準寫在測試函式名稱裡，用 `nh<N>_ac<M>`（例如 `fn toggle_persists_nh42_ac1()`），`cargo-tap` 會把它轉成 `[NH-42 AC1]`。
+- 新的 e2e 測試一律開新檔 `nh<N>_<主題>.rs`，放在它測的那個 crate 的 `tests/`：畫面放 `app/tests/`，戰鬥放 `crates/eql-core/tests/`，讀檔放 `crates/eql-log/tests/`，聊天放 `plugins/eql-chat/tests/`。不要加進已經有的測試檔。不需要畫面的測試不要放 `app/`，免得要先編 Rune。

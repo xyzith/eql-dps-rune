@@ -1,0 +1,8 @@
+[package]
+name = "eql-dps"
+version = "0.1.0"
+edition = "2021"
+
+[dependencies]
+# Pre-release: pinned to a `dev` rev. How to move it: AGENTS.md.
+rune = { git = "https://github.com/anomalyco/rune", rev = "d191f208728bf7102eaae4f5079825f683dd8315" }
