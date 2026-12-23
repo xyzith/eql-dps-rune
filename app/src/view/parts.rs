@@ -1,9 +1,11 @@
 //! Pieces the columns share.
 
 use rune::{col, row, text, Color, El, ScrollSpec};
-use rune_kit::{Kit, ScrollBar};
+use rune_kit::{ButtonSkin, Kit, ScrollBar};
 
 pub const PAD: f32 = 10.0;
+/// How far the black outline of the text reaches, in points.
+const OUTLINE: f32 = 1.0;
 
 pub fn damage() -> Color {
     Color::srgb(0xe07a6a)
@@ -80,6 +82,31 @@ pub fn list_row(k: &Kit, key: String, selected: bool) -> El {
     }
 }
 
+/// Outlines all text in the tree, so it reads over any game scene. It walks the finished tree
+/// because the kit's controls make their own text.
+pub fn outline(el: &mut El) {
+    el.set_text_stroke(OUTLINE, Color::BLACK);
+    el.children.iter_mut().for_each(outline);
+}
+
+/// A button whose fill, border and shadow are this much of what they were, 0 to 1. Its text, and
+/// the look under the pointer, stay.
+pub fn faded(mut skin: ButtonSkin, amount: f32) -> ButtonSkin {
+    let fade = |color: &mut Color| *color = color.alpha(color.a * amount);
+    fade(&mut skin.fill);
+    skin.sheen.iter_mut().flatten().for_each(fade);
+    skin.shadows.iter_mut().for_each(|shadow| fade(&mut shadow.color));
+    if let Some((_, color)) = &mut skin.ring {
+        fade(color);
+    }
+    skin
+}
+
+/// A button that is only its text.
+pub fn bare(skin: ButtonSkin) -> ButtonSkin {
+    faded(skin, 0.0).hover(Color::TRANSPARENT).pressed(Color::TRANSPARENT)
+}
+
 /// The part of a column that scrolls.
 pub fn scroller(k: &Kit, key: &str, content: El) -> El {
     scroller_with(k, key, ScrollSpec::default(), content)
@@ -113,5 +140,18 @@ mod tests {
     fn clock_has_hours_without_padding() {
         assert_eq!(clock(83), "0:01:23");
         assert_eq!(clock(36_061), "10:01:01");
+    }
+
+    #[test]
+    fn fading_a_button_leaves_its_text() {
+        let whole = ButtonSkin::for_variant(&Kit::neutral(true), rune_kit::ButtonVariant::Neutral);
+        assert_eq!(faded(whole.clone(), 1.0), whole);
+        let half = faded(whole.clone(), 0.5);
+        assert_eq!(half.fill.a, whole.fill.a * 0.5);
+        assert_eq!(half.ink, whole.ink);
+        let none = bare(whole.clone());
+        assert_eq!((none.fill.a, none.hover.a, none.pressed.a), (0.0, 0.0, 0.0));
+        assert!(none.shadows.iter().all(|shadow| shadow.color.a == 0.0));
+        assert_eq!(none.ink, whole.ink);
     }
 }

@@ -147,15 +147,21 @@ fn compose(state: &State, k: &Kit, chat: &ChatPane, layer: &mut Vec<El>) -> El {
             }
         })
         .build(k, layer);
-    let say = TextInput::new(&state.say)
-        .placeholder("打中文，按 Enter 翻成英文")
+    let bare = state.click_through.is_on();
+    let mut say = TextInput::new(&state.say)
         .label("要翻成英文的話")
         .width(None)
         .on_edit(|state: &mut State| &mut state.say)
-        .on_submit(|state: &mut State, _: &mut Tx| state.send_say())
-        .build(k)
-        .key("chat-say");
-    let send = Button::new("翻譯")
+        .on_submit(|state: &mut State, _: &mut Tx| state.send_say());
+    if bare {
+        say = say.plain();
+    }
+    let mut say = say.build(k).key("chat-say");
+    // First inside the input's own row: over the fill, under the caret.
+    if let (Some(line), Some(hint)) = (say.children.first_mut(), hint(state, k)) {
+        line.children.insert(0, hint);
+    }
+    let send = button("翻譯", bare)
         .control_size(ControlSize::Regular)
         .on_press(State::send_say)
         .build(k)
@@ -169,11 +175,32 @@ fn compose(state: &State, k: &Kit, chat: &ChatPane, layer: &mut Vec<El>) -> El {
         .child(
             row().w_full().gap(6.0).center_y().child(channel).child(row().grow(1.0).shrink().child(say)).child(send),
         )
-        .child(result(k, chat))
+        .child(result(k, chat, bare))
+}
+
+/// The hint in the empty input. Rune does not outline an input's own placeholder, so this is a
+/// text of its own, where the kit draws the placeholder.
+fn hint(state: &State, k: &Kit) -> Option<El> {
+    // The kit's padding inside an input.
+    const INSET: f32 = 8.0;
+    let empty = state.say.text.is_empty() && state.say.preedit().is_none();
+    let words = text("打中文，按 Enter 翻成英文").font(k.ty.ui_compact).color(k.field_placeholder_color());
+    let edge = Some(0.0);
+    empty.then(|| row().key("hint").pin(edge, edge, edge, edge).pl(INSET).center_y().inert().child(words))
+}
+
+/// A button of this column; `bare` while clicks pass through it.
+fn button(words: &str, bare: bool) -> Button {
+    let button = Button::new(words);
+    if bare {
+        button.skin_with(parts::bare)
+    } else {
+        button
+    }
 }
 
 /// The English line, and the button that copies it. Nothing else puts it on the clipboard.
-fn result(k: &Kit, chat: &ChatPane) -> El {
+fn result(k: &Kit, chat: &ChatPane, bare: bool) -> El {
     let line = row().w_full().min_h(24.0).gap(6.0).center_y();
     let Some(out) = &chat.snap.outgoing else { return line };
     let (words, ink) = match (&out.paste, &out.error) {
@@ -185,7 +212,7 @@ fn result(k: &Kit, chat: &ChatPane) -> El {
         line.child(text(words).key("chat-result").font(k.ty.text_small).color(ink).grow(1.0).shrink().wrap());
     if out.paste.is_some() {
         line = line.child(
-            Button::new("複製")
+            button("複製", bare)
                 .control_size(ControlSize::Small)
                 .on_press(|state: &mut State, tx: &mut Tx| state.copy_english(tx))
                 .build(k)

@@ -27,15 +27,17 @@ pub fn window(state: &State, cx: &mut Cx<State>) -> El {
     let status = status::bar(state, &k, &mut layer);
     let columns = columns(state, &k, cx.window_width(), &mut layer);
     map::drawer(state, &k, cx, &mut layer);
-    col()
+    let mut root = col()
         .key("root")
         .w_full()
         .h_full()
-        .fill(k.c.bg_base.alpha(f32::from(state.look.opacity) / 100.0))
+        .fill(k.c.bg_base.alpha(state.look.background()))
         .child(status)
         .child(columns)
         .children(layer)
-        .children(resize_strips())
+        .children(resize_strips());
+    parts::outline(&mut root);
+    root
 }
 
 /// The window has no frame to resize it by: strips along its edges, over everything else.

@@ -65,7 +65,10 @@ fn map_button(state: &State, k: &Kit) -> El {
         }
         None => "地圖".to_string(),
     };
+    let opacity = state.look.background();
+    let bare = state.click_through.is_on();
     Button::new(words)
+        .skin_with(move |skin| if bare { parts::bare(skin) } else { parts::faded(skin, opacity) })
         .control_size(ControlSize::Regular)
         .expanded(state.drawer.is_open())
         .help("去過的地圖")

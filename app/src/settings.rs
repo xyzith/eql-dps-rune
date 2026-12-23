@@ -34,6 +34,13 @@ impl Default for Look {
     }
 }
 
+impl Look {
+    /// Alpha of the window's background.
+    pub fn background(&self) -> f32 {
+        f32::from(self.opacity) / 100.0
+    }
+}
+
 /// Reads and writes one config folder. Write errors are ignored: the app works without its settings.
 #[derive(Clone)]
 pub struct Settings {
