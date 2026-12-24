@@ -7,18 +7,14 @@
 #[allow(dead_code)]
 mod common;
 
-use std::fs::{self, File, OpenOptions};
+use std::fs::{self, OpenOptions};
 use std::io::Write as _;
-use std::path::{Path, PathBuf};
-use std::process::Command;
 use std::sync::OnceLock;
 use std::time::{Duration, Instant};
 
-use common::{processes_in, ps, q, temp, try_ps, unique, win, TempFolder};
+use common::{build_on_windows, processes_in, ps, q, win, RunFolder};
 
 const PREFIX: &str = "eql-dps-nh208-";
-/// A cold build takes about four minutes.
-const BUILD_LIMIT: Duration = Duration::from_secs(20 * 60);
 const WINDOW_LIMIT: Duration = Duration::from_secs(20);
 
 const WS_EX_TOPMOST: u32 = 0x8;
@@ -96,77 +92,33 @@ impl Look {
     }
 }
 
-/// Copies the working tree to Windows, builds the probe there and returns the exe's bytes. Cargo's
-/// output stays in the Temp folder for the next run; the sources do not.
+/// The bytes of the probe, built on Windows.
 fn probe() -> &'static [u8] {
     static PROBE: OnceLock<Result<Vec<u8>, String>> = OnceLock::new();
     // A failed build fails each test, without building again.
-    PROBE.get_or_init(build).as_ref().unwrap_or_else(|e| panic!("{e}"))
-}
-
-fn build() -> Result<Vec<u8>, String> {
-    // One build at a time, also between test runs: they share the folders.
-    let lock = File::create(std::env::temp_dir().join(format!("{PREFIX}build.lock"))).unwrap();
-    lock.lock().unwrap();
-    let target = temp().join(format!("{PREFIX}target"));
-    // The same path each time, so cargo can reuse its output.
-    let source = TempFolder(temp().join(format!("{PREFIX}src")));
-    let _ = fs::remove_dir_all(&source.0);
-    copy_sources(&source.0);
-
-    let exe = target.join("debug/examples/overlay_probe.exe");
-    let _ = fs::remove_file(&exe);
-    let script = format!(
-        "if (-not (Get-Command cargo -ErrorAction SilentlyContinue)) {{ $env:Path += ';' + $env:USERPROFILE + '\\.cargo\\bin' }}; \
-         Set-Location -LiteralPath {}; $env:CARGO_TARGET_DIR = {}; \
-         cargo rustc --locked -p eql-dps --example overlay_probe -- -C link-arg=/STACK:8388608; exit $LASTEXITCODE",
-        // A debug build needs more than the 1 MB stack Windows gives by default.
-        q(&win(&source.0)),
-        q(&win(&target)),
-    );
-    let out = try_ps(&script, BUILD_LIMIT)?;
-    if !out.ok {
-        return Err(format!("the probe does not build on Windows:\n{}", out.text));
-    }
-    fs::read(&exe).map_err(|e| format!("no {exe:?}: {e}\n{}", out.text))
-}
-
-/// Everything git knows or would add. Files get a new write time, so cargo never takes another
-/// branch's build for this one.
-fn copy_sources(to: &Path) {
-    let root = Path::new(env!("CARGO_MANIFEST_DIR")).parent().unwrap();
-    let out = Command::new("git")
-        .args(["ls-files", "-z", "--cached", "--others", "--exclude-standard"])
-        .current_dir(root)
-        .output()
-        .expect("git");
-    assert!(out.status.success(), "git ls-files: {}", String::from_utf8_lossy(&out.stderr));
-    for name in String::from_utf8(out.stdout).unwrap().split_terminator('\0') {
-        // A file deleted but not yet committed is still listed.
-        let Ok(bytes) = fs::read(root.join(name)) else { continue };
-        let file = to.join(name);
-        fs::create_dir_all(file.parent().unwrap()).unwrap();
-        fs::write(file, bytes).unwrap();
-    }
+    PROBE
+        .get_or_init(|| build_on_windows("--example overlay_probe", "", "examples/overlay_probe.exe"))
+        .as_ref()
+        .unwrap_or_else(|e| panic!("{e}"))
 }
 
 /// The probe, running in a folder of its own. Dropping it ends the probe and removes the folder.
 struct Probe {
-    folder: PathBuf,
+    folder: RunFolder,
     pid: u32,
 }
 
 impl Probe {
     fn start() -> Probe {
         let exe = probe();
-        let mut probe = Probe { folder: temp().join(format!("{PREFIX}run-{}", unique())), pid: 0 };
+        let mut probe = Probe { folder: RunFolder::new(&format!("{PREFIX}run-")), pid: 0 };
         for dir in ["config", "Logs"] {
-            fs::create_dir_all(probe.folder.join(dir)).unwrap();
+            fs::create_dir_all(probe.folder.0.join(dir)).unwrap();
         }
-        fs::write(probe.folder.join("overlay_probe.exe"), exe).unwrap();
-        fs::write(probe.folder.join("measure.ps1"), MEASURE).unwrap();
-        fs::write(probe.folder.join("commands"), "").unwrap();
-        let dir = win(&probe.folder);
+        fs::write(probe.folder.0.join("overlay_probe.exe"), exe).unwrap();
+        fs::write(probe.folder.0.join("measure.ps1"), MEASURE).unwrap();
+        fs::write(probe.folder.0.join("commands"), "").unwrap();
+        let dir = win(&probe.folder.0);
         let pid = ps(&format!(
             // Its output is not redirected: PowerShell would then stay until the probe ends.
             "$p = Start-Process -PassThru -FilePath {} -WorkingDirectory {} \
@@ -179,7 +131,7 @@ impl Probe {
     }
 
     fn look(&self) -> Option<Look> {
-        Look::read(&ps(&format!("& {} -Id {}", q(&win(&self.folder.join("measure.ps1"))), self.pid)))
+        Look::read(&ps(&format!("& {} -Id {}", q(&win(&self.folder.0.join("measure.ps1"))), self.pid)))
     }
 
     /// Measures until `want` holds. When it never does, returns the last look for the test to judge.
@@ -198,32 +150,12 @@ impl Probe {
 
     /// Chooses an item of the tray menu.
     fn pick(&self, id: &str) {
-        let mut file = OpenOptions::new().append(true).open(self.folder.join("commands")).unwrap();
+        let mut file = OpenOptions::new().append(true).open(self.folder.0.join("commands")).unwrap();
         file.write_all(format!("{id}\n").as_bytes()).unwrap();
     }
 
     fn is_running(&self) -> bool {
-        !processes_in(&self.folder).is_empty()
-    }
-}
-
-impl Drop for Probe {
-    fn drop(&mut self) {
-        // By folder, not only by pid: it holds nothing but this test's own exe.
-        let stop = format!(
-            "$d = {} + '\\'; Get-Process | Where-Object {{ $_.Path -and $_.Path.StartsWith($d, 'OrdinalIgnoreCase') }} \
-             | Stop-Process -Force",
-            q(&win(&self.folder))
-        );
-        let _ = try_ps(&stop, Duration::from_secs(30));
-        // Windows keeps the exe locked for a moment after the process ends.
-        for _ in 0..50 {
-            if fs::remove_dir_all(&self.folder).is_ok() || !self.folder.exists() {
-                return;
-            }
-            std::thread::sleep(Duration::from_millis(100));
-        }
-        eprintln!("left behind: {:?}", self.folder);
+        !processes_in(&self.folder.0).is_empty()
     }
 }
 

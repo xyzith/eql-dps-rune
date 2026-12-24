@@ -39,6 +39,9 @@ VIAddVersionKey "FileVersion" "${VERSION}"
 VIAddVersionKey "ProductVersion" "${VERSION}"
 VIAddVersionKey "LegalCopyright" ""
 
+; The same icon as the one in the exe (app/build.rs). Paths are relative to this file.
+!define MUI_ICON "..\app\assets\icon.ico"
+!define MUI_UNICON "..\app\assets\icon.ico"
 !define MUI_COMPONENTSPAGE_SMALLDESC
 !define MUI_COMPONENTSPAGE_TEXT_TOP "安裝時會關掉正在跑的 ${NAME}。設定和已下載的翻譯模型會留著。"
 !define MUI_FINISHPAGE_RUN "$INSTDIR\${APP_EXE}"

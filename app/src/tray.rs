@@ -121,7 +121,7 @@ pub fn pick(state: &mut State, tx: &mut Tx, id: &str) {
     }
 }
 
-/// Three bars of a damage chart on a dark tile. A stand-in until the app has an icon (NH-202).
+/// Three bars of a damage chart on a dark tile. Not the app icon yet (`assets/icon.ico`).
 fn icon() -> TrayIcon {
     const TILE: [u8; 4] = [0x1c, 0x1c, 0x20, 0xff];
     const BAR: [u8; 4] = [0xf2, 0xb8, 0x4b, 0xff];

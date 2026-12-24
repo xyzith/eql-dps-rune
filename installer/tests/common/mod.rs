@@ -54,7 +54,7 @@ pub struct Out {
 
 /// Runs a PowerShell script (no double quotes in it). The output goes to a file, not a pipe: an
 /// app it starts could hold a pipe open.
-pub fn try_ps(script: &str, limit: Duration) -> Result<Out, String> {
+fn try_ps(script: &str, limit: Duration) -> Result<Out, String> {
     assert!(!script.contains('"'), "double quotes do not survive the command line: {script}");
     let log = Path::new(env!("CARGO_TARGET_TMPDIR")).join(format!("ps-{}.log", unique()));
     let file = File::create(&log).map_err(|e| e.to_string())?;
@@ -164,7 +164,7 @@ pub struct Fakes {
     pub noop: Vec<u8>,
 }
 
-pub struct TempFolder(pub PathBuf);
+struct TempFolder(PathBuf);
 
 impl Drop for TempFolder {
     fn drop(&mut self) {
@@ -206,6 +206,98 @@ fn nsis_zip(url: &str, hash: &str) -> PathBuf {
     zip
 }
 
+// ---- The real app, built on Windows ----
+
+/// Shared by every test that builds the app, so Rune is compiled once.
+const BUILD_PREFIX: &str = "eql-dps-nh208-";
+/// A cold build takes about four minutes.
+const BUILD_LIMIT: Duration = Duration::from_secs(20 * 60);
+
+/// Copies the working tree to Windows, makes a debug build of one `what` (`--example x`) of the app
+/// there and returns the bytes of `exe` (under `target\debug`). Cargo's output stays in the Temp
+/// folder for the next run; the sources do not.
+#[allow(dead_code)]
+pub fn build_on_windows(what: &str, rustc_args: &str, exe: &str) -> Result<Vec<u8>, String> {
+    // One build at a time, also between test runs: they share the folders.
+    let lock = File::create(std::env::temp_dir().join(format!("{BUILD_PREFIX}build.lock"))).unwrap();
+    lock.lock().unwrap();
+    let target = temp().join(format!("{BUILD_PREFIX}target"));
+    // The same path each time, so cargo can reuse its output.
+    let source = TempFolder(temp().join(format!("{BUILD_PREFIX}src")));
+    let _ = fs::remove_dir_all(&source.0);
+    copy_sources(&source.0);
+
+    let exe = target.join("debug").join(exe);
+    let _ = fs::remove_file(&exe);
+    let script = format!(
+        "if (-not (Get-Command cargo -ErrorAction SilentlyContinue)) {{ $env:Path += ';' + $env:USERPROFILE + '\\.cargo\\bin' }}; \
+         Set-Location -LiteralPath {}; $env:CARGO_TARGET_DIR = {}; \
+         cargo rustc --locked -p eql-dps {what} -- -C link-arg=/STACK:8388608 {rustc_args}; exit $LASTEXITCODE",
+        // A debug build needs more than the 1 MB stack Windows gives by default.
+        q(&win(&source.0)),
+        q(&win(&target)),
+    );
+    let out = try_ps(&script, BUILD_LIMIT)?;
+    if !out.ok {
+        return Err(format!("the app ({what}) does not build on Windows:\n{}", out.text));
+    }
+    fs::read(&exe).map_err(|e| format!("no {exe:?}: {e}\n{}", out.text))
+}
+
+/// Everything git knows or would add. Files get a new write time, so cargo never takes another
+/// branch's build for this one.
+fn copy_sources(to: &Path) {
+    let root = Path::new(env!("CARGO_MANIFEST_DIR")).parent().unwrap();
+    let out = Command::new("git")
+        .args(["ls-files", "-z", "--cached", "--others", "--exclude-standard"])
+        .current_dir(root)
+        .output()
+        .expect("git");
+    assert!(out.status.success(), "git ls-files: {}", String::from_utf8_lossy(&out.stderr));
+    for name in String::from_utf8(out.stdout).unwrap().split_terminator('\0') {
+        // A file deleted but not yet committed is still listed.
+        let Ok(bytes) = fs::read(root.join(name)) else { continue };
+        let file = to.join(name);
+        fs::create_dir_all(file.parent().unwrap()).unwrap();
+        fs::write(file, bytes).unwrap();
+    }
+}
+
+/// A test's own folder on Windows, for an app it runs. Dropping it ends what runs from it and
+/// removes it.
+#[allow(dead_code)]
+pub struct RunFolder(pub PathBuf);
+
+#[allow(dead_code)]
+impl RunFolder {
+    pub fn new(prefix: &str) -> RunFolder {
+        let folder = RunFolder(temp().join(format!("{prefix}{}", unique())));
+        fs::create_dir_all(&folder.0).unwrap();
+        folder
+    }
+}
+
+impl Drop for RunFolder {
+    fn drop(&mut self) {
+        // By folder, not only by pid: it holds nothing but the test's own exe. The names come first
+        // because reading the path of every process can take over a minute on a busy machine.
+        let stop = format!(
+            "$d = {} + '\\'; Get-Process eql-dps,overlay_probe -ErrorAction SilentlyContinue | Where-Object {{ $_.Path -and $_.Path.StartsWith($d, 'OrdinalIgnoreCase') }} \
+             | Stop-Process -Force",
+            q(&win(&self.0))
+        );
+        let _ = try_ps(&stop, Duration::from_secs(30));
+        // Windows keeps the exe locked for a moment after the process ends.
+        for _ in 0..50 {
+            if fs::remove_dir_all(&self.0).is_ok() || !self.0.exists() {
+                return;
+            }
+            std::thread::sleep(Duration::from_millis(100));
+        }
+        eprintln!("left behind: {:?}", self.0);
+    }
+}
+
 // ---- One test's copy of the repo and its product on Windows ----
 
 pub type Tree = BTreeMap<String, Vec<u8>>;
@@ -235,26 +327,24 @@ pub struct Lab {
 }
 
 impl Lab {
-    /// Copies what `rebuild.ps1` needs to a Windows temp folder, under a test identity.
-    /// The app is `new_app` and llama.cpp is version 1.
+    /// A lab whose app is `new_app`.
     pub fn new() -> Lab {
+        Lab::with_app(&fakes().new_app)
+    }
+
+    /// Copies the repo to a Windows temp folder, under a test identity.
+    /// The app is `exe` and llama.cpp is version 1.
+    pub fn with_app(exe: &[u8]) -> Lab {
         let tag = unique();
         let lab = Lab {
             name: format!("{NAME_PREFIX}{tag}"),
             id: format!("{ID_PREFIX}{tag}"),
             root: temp().join(format!("{ROOT_PREFIX}{tag}")),
         };
-        let repo = Path::new(env!("CARGO_MANIFEST_DIR")).parent().unwrap();
-        for dir in ["app", "installer", "stub", "downloads", ".cache"] {
+        // All of it: the installer may take files from anywhere in the repo.
+        copy_sources(&lab.root);
+        for dir in ["stub", "downloads", ".cache"] {
             fs::create_dir_all(lab.root.join(dir)).unwrap();
-        }
-        for file in ["rebuild.ps1", "app/Cargo.toml", "installer/bundle.json"] {
-            fs::copy(repo.join(file), lab.root.join(file)).unwrap_or_else(|e| panic!("the repo has no {file}: {e}"));
-        }
-        for entry in fs::read_dir(repo.join("installer")).unwrap().map(|e| e.unwrap()) {
-            if entry.path().is_file() {
-                fs::copy(entry.path(), lab.root.join("installer").join(entry.file_name())).unwrap();
-            }
         }
         // `cargo` for rebuild.ps1: no Rune build, just the fake app.
         let stub = "@echo off\r\n\
@@ -262,7 +352,7 @@ impl Lab {
             if not exist \"%~dp0..\\target\\release\" mkdir \"%~dp0..\\target\\release\"\r\n\
             copy /y \"%~dp0app.exe\" \"%~dp0..\\target\\release\\eql-dps.exe\" >nul\r\n";
         fs::write(lab.root.join("stub/cargo.cmd"), stub).unwrap();
-        lab.set_app(&fakes().new_app);
+        lab.set_app(exe);
 
         let mut bundle = lab.bundle();
         let text = |v: &Value| v.as_str().expect("a string in bundle.json").to_string();
