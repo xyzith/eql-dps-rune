@@ -22,7 +22,8 @@ use crate::settings::Settings;
 pub use crate::state::State;
 
 const TITLE: &str = "EQL DPS";
-const SIZE: (f32, f32) = (1100.0, 720.0);
+/// Logical points, whatever the zoom: shows as much at the default 120% as 1100x720 does at 100%.
+const SIZE: (f32, f32) = (1320.0, 864.0);
 const MIN_SIZE: (f32, f32) = (480.0, 320.0);
 /// Traditional Chinese first: left to itself, Windows picks the font of its display language.
 const SANS: &str = r#"Inter, "Microsoft JhengHei UI", "Noto Sans CJK TC""#;

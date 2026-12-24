@@ -4,7 +4,7 @@ use rune::{col, row, text, El, Tx};
 use rune_kit::{Button, ButtonVariant, Checkbox, ControlSize, Kit, Select, SelectOption, Slider};
 
 use super::parts::{self, clock, label, number, PAD};
-use crate::settings::{OPACITY_MAX, OPACITY_MIN};
+use crate::settings::{OPACITY_MAX, OPACITY_MIN, ZOOM_DEFAULT, ZOOM_MAX, ZOOM_MIN, ZOOM_STEP};
 use crate::state::{file_name, State, AUTO};
 
 pub fn bar(state: &State, k: &Kit, layer: &mut Vec<El>) -> El {
@@ -95,6 +95,7 @@ fn controls(state: &State, k: &Kit, layer: &mut Vec<El>) -> El {
         .flex_wrap()
         .gap(12.0)
         .center_y()
+        .child(zoom(state, k))
         .child(row().gap(4.0).children(toggles))
         .child(
             Checkbox::new(state.on_top.is_on())
@@ -122,6 +123,35 @@ fn controls(state: &State, k: &Kit, layer: &mut Vec<El>) -> El {
                 .build(k)
                 .key("open-log"),
         )
+}
+
+/// The widths of the size controls in window points, room enough at 200%. They stay the same on
+/// screen at every size: otherwise the percentage slides under a pointer that rests on A+, and the
+/// next press resets the size.
+const STEP_WIDTH: f32 = 64.0;
+const PERCENT_WIDTH: f32 = 104.0;
+
+/// At the left end, where the buttons move least under the pointer as everything grows.
+fn zoom(state: &State, k: &Kit) -> El {
+    let percent = state.look.zoom;
+    let scale = state.look.scale();
+    let button = |sign: &str, name: &str, to: u8| {
+        Button::new(sign)
+            .control_size(ControlSize::Regular)
+            .help(name)
+            .on_press(move |state: &mut State| state.set_zoom(to))
+    };
+    let step = |sign: &str, name: &str, to: u8, at_end: bool| {
+        button(sign, name, to).disabled(at_end).build(k).label(name).w(STEP_WIDTH / scale)
+    };
+    let reset = format!("回到 {ZOOM_DEFAULT}%");
+    let reset = button(&format!("{percent}%"), &reset, ZOOM_DEFAULT).variant(ButtonVariant::Ghost).build(k);
+    row()
+        .gap(4.0)
+        .center_y()
+        .child(step("A−", "縮小畫面", percent - ZOOM_STEP, percent <= ZOOM_MIN).key("zoom-out"))
+        .child(reset.w(PERCENT_WIDTH / scale).key("zoom-reset"))
+        .child(step("A+", "放大畫面", percent + ZOOM_STEP, percent >= ZOOM_MAX).key("zoom-in"))
 }
 
 fn opacity(state: &State, k: &Kit) -> El {

@@ -4,9 +4,9 @@
 use std::path::{Path, PathBuf};
 use std::{env, fs};
 
-use serde::{Deserialize, Serialize};
+use serde::{Deserialize, Deserializer, Serialize};
 
-use crate::columns::Columns;
+use crate::columns::{Col, Columns, MIN_WIDTH};
 
 const FOLDER: &str = "dev.eql.dps";
 const LOG_PATH: &str = "log-path.txt";
@@ -19,18 +19,33 @@ pub const OPACITY_MIN: u8 = 0;
 pub const OPACITY_MAX: u8 = 100;
 const OPACITY_DEFAULT: u8 = 82;
 
+pub const ZOOM_MIN: u8 = 80;
+pub const ZOOM_MAX: u8 = 200;
+pub const ZOOM_DEFAULT: u8 = 120;
+/// What one press of a zoom button adds or takes off.
+pub const ZOOM_STEP: u8 = 10;
+
 /// How the window looks on this machine: `look.json`.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Look {
     /// Percent, background only.
     pub opacity: u8,
+    /// Percent, everything in the window.
+    #[serde(deserialize_with = "any_number")]
+    pub zoom: u8,
     pub columns: Columns,
+}
+
+/// Any number, so that one too large for the field does not reset the rest of the file. It becomes
+/// the nearest the field can hold.
+fn any_number<'de, D: Deserializer<'de>>(from: D) -> Result<u8, D::Error> {
+    Ok(f64::deserialize(from)?.round() as u8)
 }
 
 impl Default for Look {
     fn default() -> Self {
-        Self { opacity: OPACITY_DEFAULT, columns: Columns::default() }
+        Self { opacity: OPACITY_DEFAULT, zoom: ZOOM_DEFAULT, columns: Columns::default() }
     }
 }
 
@@ -38,6 +53,28 @@ impl Look {
     /// Alpha of the window's background.
     pub fn background(&self) -> f32 {
         f32::from(self.opacity) / 100.0
+    }
+
+    /// How many times its plain size everything is drawn.
+    pub fn scale(&self) -> f32 {
+        f32::from(self.zoom) / 100.0
+    }
+
+    /// The narrowest a column gets, in the zoomed view's points. On screen it is the same at every
+    /// zoom, so changing the zoom leaves the columns' shares alone.
+    fn min_column(&self) -> f32 {
+        MIN_WIDTH * f32::from(ZOOM_DEFAULT) / f32::from(self.zoom)
+    }
+
+    /// `Columns::widths` at this zoom; `window` is in the zoomed view's points.
+    pub fn column_widths(&self, window: f32) -> Vec<(Col, f32)> {
+        self.columns.widths(window, self.min_column())
+    }
+
+    /// `Columns::resize` at this zoom; `width` and `window` are in the zoomed view's points.
+    pub fn resize_column(&mut self, left: Col, right: Col, width: f32, window: f32) {
+        let min = self.min_column();
+        self.columns.resize(left, right, width, window, min);
     }
 }
 
@@ -95,6 +132,7 @@ impl Settings {
     pub fn look(&self, has_chat: bool) -> Look {
         let mut look: Look = self.read(LOOK).and_then(|text| serde_json::from_str(&text).ok()).unwrap_or_default();
         look.opacity = look.opacity.clamp(OPACITY_MIN, OPACITY_MAX);
+        look.zoom = look.zoom.clamp(ZOOM_MIN, ZOOM_MAX);
         look.columns.has_chat = has_chat;
         look.columns.repair();
         look
@@ -165,6 +203,35 @@ mod tests {
         settings.write(LOOK, "{\"opacity\": ");
         assert_eq!(settings.look(false), Look::default());
         let _ = fs::remove_dir_all(&settings.dir);
+    }
+
+    #[test]
+    fn a_saved_zoom_out_of_range_is_clamped_and_the_rest_is_kept() {
+        let settings = temp("zoom");
+        for (saved, zoom) in [("300", ZOOM_MAX), ("-5", ZOOM_MIN), ("1e9", ZOOM_MAX), ("90", 90)] {
+            settings.write(LOOK, &format!(r#"{{"opacity": 40, "zoom": {saved}}}"#));
+            let look = settings.look(false);
+            assert_eq!((look.zoom, look.opacity), (zoom, 40), "{saved}");
+        }
+        settings.write(LOOK, r#"{"opacity": 40}"#);
+        assert_eq!(settings.look(false).zoom, ZOOM_DEFAULT);
+        let _ = fs::remove_dir_all(&settings.dir);
+    }
+
+    #[test]
+    fn the_zoom_leaves_the_shares_alone_even_at_the_minimum() {
+        let mut look = Look::default();
+        look.columns.fights.weight = 1.0;
+        let shares = |look: &Look| {
+            let gaps = 2.0 * crate::columns::SPLITTER;
+            let widths = look.column_widths(1300.0 / look.scale() + gaps);
+            widths.into_iter().map(|(_, width)| (width * look.scale()).round()).collect::<Vec<_>>()
+        };
+        let before = shares(&look);
+        for zoom in [ZOOM_MIN, ZOOM_MAX] {
+            look.zoom = zoom;
+            assert_eq!(shares(&look), before, "{zoom}%");
+        }
     }
 
     #[test]

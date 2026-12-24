@@ -17,6 +17,9 @@ pub const FEAR: &str = "The Plane of Fear";
 /// Real time a wait may take before it fails.
 const PATIENCE: Duration = Duration::from_secs(4);
 
+/// The window `Bench::open` makes, in logical points.
+pub const WINDOW: (f32, f32) = (1320.0, 864.0);
+
 /// One log line, `sec` seconds after 10:00.
 pub fn at(sec: u32, text: &str) -> String {
     format!("[Sat Dec 19 10:{:02}:{:02} 2026] {text}", sec / 60, sec % 60)
@@ -96,7 +99,7 @@ impl Bench {
 
     pub fn open_with(&self, log_dir: &Path) -> Rt {
         let options = eql_dps::Options { config_dir: self.config.clone(), log_dir: log_dir.to_path_buf() };
-        let mut rt = eql_dps::app_with(options).headless_runtime((1100.0, 720.0), rune::Env::default());
+        let mut rt = eql_dps::app_with(options).headless_runtime(WINDOW, rune::Env::default());
         rt.frame(0.0);
         rt
     }
@@ -206,10 +209,10 @@ pub fn listed_fights(rt: &Rt) -> Vec<u64> {
     ids
 }
 
-/// Everything written inside the element, joined with spaces. Empty when it is not on screen.
-pub fn text(rt: &Rt, key: &str) -> String {
+/// Everything on screen inside the element, itself included.
+pub fn inside(rt: &Rt, key: &str) -> Vec<rune::ElementInfo> {
     let all = rt.elements();
-    let inside = |mut i: usize| loop {
+    let under = |mut i: usize| loop {
         if all[i].exiting {
             return false;
         }
@@ -221,7 +224,12 @@ pub fn text(rt: &Rt, key: &str) -> String {
             None => return false,
         }
     };
-    let texts: Vec<&str> = (0..all.len()).filter(|&i| inside(i)).filter_map(|i| all[i].text.as_deref()).collect();
+    (0..all.len()).filter(|&i| under(i)).map(|i| all[i].clone()).collect()
+}
+
+/// Everything written inside the element, joined with spaces. Empty when it is not on screen.
+pub fn text(rt: &Rt, key: &str) -> String {
+    let texts: Vec<String> = inside(rt, key).into_iter().filter_map(|e| e.text).collect();
     texts.join(" ")
 }
 
@@ -315,7 +323,7 @@ pub fn shift() -> rune::Mods {
 }
 
 /// Long enough that the next click is not a double click, and animations land.
-fn apart(rt: &mut Rt) {
+pub fn apart(rt: &mut Rt) {
     for _ in 0..4 {
         rt.frame(0.2);
     }

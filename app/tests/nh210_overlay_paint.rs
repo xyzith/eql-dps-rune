@@ -171,6 +171,8 @@ fn painted(rt: &mut Rt) -> Vec<Painted> {
     rt.frame(0.0);
     let elements = rt.elements();
     let instances = rt.instances();
+    // Text is placed in the zoomed view's points, glyphs in the window's.
+    let k = rt.zoom();
     let mut all = Vec::new();
     for command in &snapshot.commands {
         let PaintCommand::Text(run) = command else { continue };
@@ -178,9 +180,9 @@ fn painted(rt: &mut Rt) -> Vec<Painted> {
         if words.is_empty() {
             continue;
         }
-        let [x, base] = run.baseline_origin;
-        let right = run.clusters.iter().map(|c| x + c.x + c.advance).fold(x, f32::max);
-        let size = run.style.size;
+        let [x, base] = run.baseline_origin.map(|v| v * k);
+        let right = run.clusters.iter().map(|c| x + (c.x + c.advance) * k).fold(x, f32::max);
+        let size = run.style.size * k;
         let glyphs: Vec<(usize, f32)> = instances
             .iter()
             .enumerate()
@@ -258,7 +260,7 @@ impl std::fmt::Debug for Ground {
 
 /// Rects about as large as the element: not what is inside it, nor what it stands on.
 fn grounds(rt: &Rt, key: &str) -> Vec<Ground> {
-    let [x, y, w, h] = rect(rt, key);
+    let [x, y, w, h] = rect(rt, key).map(|v| v * rt.zoom());
     let grown = 4.0;
     let fits = |[ix, iy, iw, ih]: [f32; 4]| {
         ix >= x - grown

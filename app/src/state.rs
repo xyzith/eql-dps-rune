@@ -15,7 +15,7 @@ use crate::chat::ChatPane;
 use crate::columns::Col;
 use crate::picks::{Click, Picks};
 use crate::reader::{Logs, Reader};
-use crate::settings::{Look, Settings};
+use crate::settings::{Look, Settings, ZOOM_MAX, ZOOM_MIN};
 use crate::tray::ClickThrough;
 
 /// Seconds between two updates.
@@ -378,6 +378,11 @@ impl State {
 
     pub fn set_opacity(&mut self, percent: f32) {
         self.look.opacity = percent.round() as u8;
+    }
+
+    pub fn set_zoom(&mut self, percent: u8) {
+        self.look.zoom = percent.clamp(ZOOM_MIN, ZOOM_MAX);
+        self.save_look();
     }
 
     pub fn save_look(&self) {

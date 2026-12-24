@@ -16,7 +16,7 @@ fn assert_near(got: f32, want: f32, what: &str) {
     assert!((got - want).abs() <= 1.5, "{what}: {got}, expected about {want}");
 }
 
-/// Three columns of a 1100px window at 18 / 24 / 32.
+/// Three columns at 18 / 24 / 32. The window is 1100 of the view's points wide at the default 120%.
 #[track_caller]
 fn assert_default_widths(rt: &Rt) {
     let [fights, lists, person] = widths(rt);

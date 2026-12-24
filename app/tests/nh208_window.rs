@@ -10,7 +10,7 @@ use std::path::{Path, PathBuf};
 use common::*;
 use rune::{PaintCommand, ResizeEdge, Shell, TitlebarAction};
 
-/// The window `Bench::open` makes.
+/// The window `Bench::open` makes, in the points of the view at its default 120%.
 const SIZE: (f32, f32) = (1100.0, 720.0);
 /// Everything in the status bar that does something when pressed.
 const PRESSABLE: [&str; 11] = [

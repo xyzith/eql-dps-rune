@@ -2,6 +2,7 @@
 
 use serde::{Deserialize, Serialize};
 
+/// The narrowest a column gets at the default zoom; `Look::min_column` has it for the others.
 pub const MIN_WIDTH: f32 = 140.0;
 /// Width of the handle between two columns.
 pub const SPLITTER: f32 = 6.0;
@@ -149,11 +150,11 @@ impl Columns {
     }
 
     /// Widths of the columns that are on in a window this wide, splitters taken off. Each gets at
-    /// least `MIN_WIDTH`, unless the window has no room for that; then they share it evenly.
-    pub fn widths(&self, window: f32) -> Vec<(Col, f32)> {
+    /// least `min`, unless the window has no room for that; then they share it evenly.
+    pub fn widths(&self, window: f32, min: f32) -> Vec<(Col, f32)> {
         let shown = self.shown();
         let room = (window - SPLITTER * (shown.len() - 1) as f32).max(0.0);
-        if room <= MIN_WIDTH * shown.len() as f32 {
+        if room <= min * shown.len() as f32 {
             let each = room / shown.len() as f32;
             return shown.into_iter().map(|col| (col, each)).collect();
         }
@@ -161,13 +162,13 @@ impl Columns {
         // That can push another one under, so repeat.
         let mut fixed: Vec<Col> = Vec::new();
         loop {
-            let left = room - MIN_WIDTH * fixed.len() as f32;
+            let left = room - min * fixed.len() as f32;
             let weights: f32 = shown.iter().filter(|col| !fixed.contains(col)).map(|&col| self.get(col).weight).sum();
             let share = |col: Col| left * self.get(col).weight / weights;
             let small: Vec<Col> =
-                shown.iter().copied().filter(|col| !fixed.contains(col) && share(*col) < MIN_WIDTH).collect();
+                shown.iter().copied().filter(|col| !fixed.contains(col) && share(*col) < min).collect();
             if small.is_empty() {
-                let width = |col: Col| if fixed.contains(&col) { MIN_WIDTH } else { share(col) };
+                let width = |col: Col| if fixed.contains(&col) { min } else { share(col) };
                 return shown.iter().map(|&col| (col, width(col))).collect();
             }
             fixed.extend(small);
@@ -175,15 +176,15 @@ impl Columns {
     }
 
     /// Puts the edge between `left` and `right` so that `left` is `width` wide. Only these two change.
-    pub fn resize(&mut self, left: Col, right: Col, width: f32, window: f32) {
-        let mut widths = self.widths(window);
+    pub fn resize(&mut self, left: Col, right: Col, width: f32, window: f32, min: f32) {
+        let mut widths = self.widths(window, min);
         let at = |col: Col, widths: &[(Col, f32)]| widths.iter().position(|(c, _)| *c == col);
         let (Some(l), Some(r)) = (at(left, &widths), at(right, &widths)) else { return };
         let pair = widths[l].1 + widths[r].1;
-        if pair < MIN_WIDTH * 2.0 {
+        if pair < min * 2.0 {
             return;
         }
-        widths[l].1 = width.clamp(MIN_WIDTH, pair - MIN_WIDTH);
+        widths[l].1 = width.clamp(min, pair - min);
         widths[r].1 = pair - widths[l].1;
         // Back to weights with the same sum, so a hidden column keeps its share.
         let weights: f32 = widths.iter().map(|&(col, _)| self.get(col).weight).sum();
@@ -199,7 +200,7 @@ mod tests {
     use super::*;
 
     fn px(columns: &Columns, window: f32) -> Vec<f32> {
-        columns.widths(window).into_iter().map(|(_, width)| width.round()).collect()
+        columns.widths(window, MIN_WIDTH).into_iter().map(|(_, width)| width.round()).collect()
     }
 
     #[test]
@@ -222,11 +223,11 @@ mod tests {
     fn resize_changes_two_columns_and_stops_at_the_minimum() {
         let window = 740.0 + 2.0 * SPLITTER;
         let mut columns = Columns::default();
-        columns.resize(Col::Fights, Col::Lists, 200.0, window);
+        columns.resize(Col::Fights, Col::Lists, 200.0, window, MIN_WIDTH);
         assert_eq!(px(&columns, window), [200.0, 220.0, 320.0]);
-        columns.resize(Col::Lists, Col::Person, 9000.0, window);
+        columns.resize(Col::Lists, Col::Person, 9000.0, window, MIN_WIDTH);
         assert_eq!(px(&columns, window), [200.0, 400.0, 140.0]);
-        columns.resize(Col::Fights, Col::Lists, -9000.0, window);
+        columns.resize(Col::Fights, Col::Lists, -9000.0, window, MIN_WIDTH);
         assert_eq!(px(&columns, window), [140.0, 460.0, 140.0]);
     }
 
@@ -235,7 +236,7 @@ mod tests {
         let window = 740.0 + SPLITTER;
         let mut columns = Columns::default();
         columns.toggle(Col::Lists);
-        columns.resize(Col::Fights, Col::Person, 370.0, window);
+        columns.resize(Col::Fights, Col::Person, 370.0, window, MIN_WIDTH);
         assert_eq!(px(&columns, window), [370.0, 370.0]);
         assert_eq!(columns.lists.weight, 24.0);
         assert!((columns.fights.weight + columns.person.weight - 50.0).abs() < 0.01);
