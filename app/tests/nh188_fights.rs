@@ -109,6 +109,11 @@ fn clicking_a_person_fills_the_person_column_nh188_ac5() {
         click(&mut rt, &format!("damage-{name}"));
         assert_text(&rt, "person-name", name);
         for category in person.categories.iter().filter(|category| category.total > 0) {
+            // Its details start hidden, and once opened stay so for the next person.
+            let key = format!("category-{}", category.name);
+            if a11y(&rt, &key).is_some_and(|node| has_state(&node, "collapsed")) {
+                click(&mut rt, &key);
+            }
             assert_text(&rt, "person-skills", &category.name);
             assert_number(&rt, "person-skills", category.total);
             for ability in &category.abilities {

@@ -28,7 +28,7 @@ EverQuest Legends 的傷害統計（Rune 視窗 + Rust 核心）。只出 Window
 
 - `log-path.txt`：正在看的 log。
 - `always-on-top.txt`：最上層，`1` 或 `0`。
-- `look.json`：只放外觀，也就是背景不透明度、整個畫面的大小（`zoom`，80 到 200，預設 120）、欄寬、欄位開關。
+- `look.json`：只放外觀，也就是背景不透明度、整個畫面的大小（`zoom`，80 到 200，預設 120）、欄寬、欄位開關，以及個人欄展開了哪些傷害類別（`open_categories`，存畫面上的名字，寵物的另外算，例如 `寵物 近戰`；預設全部收合）。
 - `chat-engine.txt`：使用者自己寫的翻譯伺服器設定，app 只讀不寫。格式見 `plugins/eql-chat/src/engine.rs`。
 
 內附的翻譯模型下載到 `%LOCALAPPDATA%\dev.eql.dps\models`，不放設定目錄。

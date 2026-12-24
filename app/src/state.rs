@@ -414,6 +414,19 @@ impl State {
     pub fn fold(&mut self, section: Section) {
         self.folded[section as usize] ^= true;
     }
+
+    /// `category` is the name on screen: the pet's are apart from yours.
+    pub fn is_category_open(&self, category: &str) -> bool {
+        self.look.open_categories.contains(category)
+    }
+
+    /// For every person and fight, and kept for the next start.
+    pub fn toggle_category(&mut self, category: &str) {
+        if !self.look.open_categories.remove(category) {
+            self.look.open_categories.insert(category.to_string());
+        }
+        self.save_look();
+    }
 }
 
 /// Who you were in the picked fights, when that is not the character of the current log.

@@ -1,6 +1,7 @@
 //! The files in the config folder. The two `.txt` files are the ones the old EQL DPS wrote, so an
 //! existing install carries over. Nothing about fights or chat goes in here.
 
+use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 use std::{env, fs};
 
@@ -35,6 +36,8 @@ pub struct Look {
     #[serde(deserialize_with = "any_number")]
     pub zoom: u8,
     pub columns: Columns,
+    /// Damage categories of the person column that show their details, by the name on screen.
+    pub open_categories: BTreeSet<String>,
 }
 
 /// Any number, so that one too large for the field does not reset the rest of the file. It becomes
@@ -45,7 +48,7 @@ fn any_number<'de, D: Deserializer<'de>>(from: D) -> Result<u8, D::Error> {
 
 impl Default for Look {
     fn default() -> Self {
-        Self { opacity: OPACITY_DEFAULT, zoom: ZOOM_DEFAULT, columns: Columns::default() }
+        Self { opacity: OPACITY_DEFAULT, zoom: ZOOM_DEFAULT, columns: Columns::default(), open_categories: BTreeSet::new() }
     }
 }
 
@@ -215,6 +218,17 @@ mod tests {
         }
         settings.write(LOOK, r#"{"opacity": 40}"#);
         assert_eq!(settings.look(false).zoom, ZOOM_DEFAULT);
+        let _ = fs::remove_dir_all(&settings.dir);
+    }
+
+    #[test]
+    fn open_categories_are_kept_and_a_file_without_them_has_none() {
+        let settings = temp("categories");
+        let look = Look { open_categories: ["近戰", "寵物 法術"].map(String::from).into(), ..Look::default() };
+        settings.save_look(&look);
+        assert_eq!(settings.look(false), look);
+        settings.write(LOOK, r#"{"opacity": 40}"#);
+        assert!(settings.look(false).open_categories.is_empty());
         let _ = fs::remove_dir_all(&settings.dir);
     }
 

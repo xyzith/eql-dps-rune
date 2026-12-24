@@ -1,7 +1,9 @@
 //! One person in the picked fights: biggest hit, skills, heals and damage taken.
 
+use std::f32::consts::FRAC_PI_2;
+
 use eql_core::snapshot::{CatView, MaxHitView, PersonView};
-use rune::{col, row, text, Color, El};
+use rune::{col, icon, row, text, Color, El};
 use rune_kit::{Collapsible, ControlSize, Kit, ScrollBar};
 
 use super::parts::{self, category, label, number, title, PAD};
@@ -10,7 +12,9 @@ use crate::state::{Section, State};
 /// Numbers of the skill table, after the name: DPS, share, hits, average, total.
 const NUMBERS: [(&str, f32); 5] = [("DPS", 50.0), ("%", 38.0), ("次數", 40.0), ("平均", 48.0), ("總傷害", 62.0)];
 /// Narrower than this the table scrolls sideways instead of squeezing the names away.
-const MIN_CONTENT: f32 = 340.0;
+const MIN_CONTENT: f32 = 340.0 + ARROW;
+/// Width of the arrow before a category's name. A category without one keeps the room, so names line up.
+const ARROW: f32 = 12.0;
 
 pub fn column(state: &State, k: &Kit, width: f32) -> El {
     let person = state.snap.detail.as_ref().and_then(|detail| detail.person.as_ref());
@@ -59,8 +63,8 @@ fn skills(state: &State, k: &Kit, person: &PersonView) -> El {
     let rows: Vec<El> = person
         .categories
         .iter()
-        .flat_map(|cat| category_rows(k, cat, ""))
-        .chain(pet.iter().flat_map(|cat| category_rows(k, cat, "寵物 ")))
+        .flat_map(|cat| category_rows(state, k, cat, ""))
+        .chain(pet.iter().flat_map(|cat| category_rows(state, k, cat, "寵物 ")))
         .collect();
     let content = if rows.is_empty() {
         label(k, "沒有")
@@ -73,23 +77,42 @@ fn skills(state: &State, k: &Kit, person: &PersonView) -> El {
     section(state, k, Section::Damage, "傷害", total, parts::damage(), content).key("person-skills")
 }
 
-/// A category and its abilities, or nothing when it was not used.
-fn category_rows(k: &Kit, cat: &CatView, prefix: &str) -> Vec<El> {
+/// A category, with its abilities below when it is open. Nothing when it was not used.
+fn category_rows(state: &State, k: &Kit, cat: &CatView, prefix: &str) -> Vec<El> {
     if cat.total == 0 && cat.abilities.is_empty() {
         return Vec::new();
     }
     let tone = category(&cat.name, k);
-    let name = text(format!("{prefix}{}", cat.name)).font(k.ty.text_xsmall_medium).color(tone);
-    let mut rows = vec![skill_row(k, name, tone, [cat.dps, cat.share, cat.hits, cat.average, cat.total])];
-    rows.extend(cat.abilities.iter().map(|ability| {
-        let name = text(ability.name.as_str()).font(k.ty.text_xsmall).color(tone).pl(10.0);
-        skill_row(k, name, k.c.text_base, [ability.dps, ability.share, ability.hits, ability.average, ability.amount])
-    }));
+    let name = format!("{prefix}{}", cat.name);
+    let open = state.is_category_open(&name);
+    let foldable = !cat.abilities.is_empty();
+    let turn = if open { FRAC_PI_2 } else { 0.0 };
+    let arrow = foldable.then(|| icon(k.glyph.triangle_right, ARROW).color(tone).icon_rotation(turn));
+    let title = text(name.as_str()).font(k.ty.text_xsmall_medium).color(tone).shrink().truncate();
+    let title = row().center_y().child(row().w(ARROW).children(arrow)).child(title);
+    let head = skill_row(k, title, tone, [cat.dps, cat.share, cat.hits, cat.average, cat.total]);
+    if !foldable {
+        return vec![head];
+    }
+    let head = head
+        .key(format!("category-{name}"))
+        .role("button")
+        .expanded(open)
+        .radius(k.radius.sm)
+        .hover(k.c.hover)
+        .on_press(move |state: &mut State| state.toggle_category(&name));
+    let mut rows = vec![head];
+    if open {
+        rows.extend(cat.abilities.iter().map(|ability| {
+            let name = text(ability.name.as_str()).font(k.ty.text_xsmall).color(tone).pl(ARROW + 10.0).truncate();
+            skill_row(k, name, k.c.text_base, [ability.dps, ability.share, ability.hits, ability.average, ability.amount])
+        }));
+    }
     rows
 }
 
 fn skill_row(k: &Kit, name: El, ink: Color, values: [u64; 5]) -> El {
-    let line = row().w_full().gap(4.0).center_y().child(name.grow(1.0).shrink().truncate());
+    let line = row().w_full().gap(4.0).center_y().child(name.grow(1.0).shrink());
     NUMBERS.iter().zip(values).fold(line, |line, ((title, width), value)| {
         let shown = if *title == "%" { format!("{value}%") } else { value.to_string() };
         line.child(row().w(*width).justify_end().child(number(k, shown, ink)))
