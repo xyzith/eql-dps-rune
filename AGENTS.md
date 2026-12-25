@@ -18,7 +18,7 @@ EverQuest Legends 的傷害統計（Rune 視窗 + Rust 核心）。只出 Window
   - `state.rs`：畫面的狀態和所有操作，每秒更新一次。選取規則在 `picks.rs`，欄寬在 `columns.rs`。
   - `view/`：只負責畫，一欄一個檔。`window()` 一開始用 `Cx::zoom` 設定整個畫面的大小，之後 view 和測試裡的座標、寬度都是縮放後的點（預設 120% 時，1320 寬的視窗是 1100）。視窗沒有標題列：`status.rs` 的狀態列空白處拖動視窗、右端是縮到最小和關閉，`mod.rs` 的 `resize_strips` 是四邊四角的縮放範圍。穿透開啟時狀態列不畫控制項，還留著的按鈕和輸入框不畫底色（`parts::bare`）。所有文字的黑邊由 `window()` 最後的 `parts::outline` 一次加上，各欄不用自己加；輸入框的提示字 Rune 不會描邊，所以用 `chat.rs` 的 `hint`，不用 `placeholder`。
   - `settings.rs`：設定檔。
-  - 圖示：`assets/icon.png` 是原圖。改了它就跑 `python3 app/assets/make-ico.py`（要 Pillow），把 `icon.ico` 一起 commit。`build.rs` 把 `icon.ico` 放進 Windows 的 exe（自己寫 `.res`，不需要資源編譯器），視窗、捷徑和安裝檔都用這一個。
+  - 圖示：`assets/icon.png` 是原圖，1024×1024、透明底：劍旁的光暈是半透明，四個角完全透明。改了它就跑 `python3 app/assets/make-ico.py`（要 Pillow），把 `icon.ico` 一起 commit。`build.rs` 把 `icon.ico` 放進 Windows 的 exe（自己寫 `.res`，不需要資源編譯器），視窗、捷徑和安裝檔都用這一個；系統匣也是，`tray.rs` 的 `icon()` 把 `icon.ico` 裡每一張 bitmap（16 到 128 px）交給系統匣，Windows 依顯示縮放挑。
 - `installer`：Windows 安裝檔的 NSIS 腳本和設定；同名的 Rust 套件沒有程式，只用來跑它的測試。
 
 `crates/` 和 `plugins/` 不得依賴 Rune。

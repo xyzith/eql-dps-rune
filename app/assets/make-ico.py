@@ -12,7 +12,7 @@ from pathlib import Path
 
 from PIL import Image
 
-BITMAPS = [16, 20, 24, 32, 40, 48, 64, 128]
+BITMAPS = [16, 20, 24, 28, 32, 40, 48, 64, 128]
 PNGS = [256]
 
 

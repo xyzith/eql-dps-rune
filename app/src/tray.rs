@@ -9,8 +9,6 @@ use crate::state::State;
 
 const CLICK_THROUGH: &str = "click-through";
 const QUIT: &str = "quit";
-/// The icon is a square of this many pixels.
-const ICON: u32 = 32;
 
 /// Whether clicks go through the window to the game, with the window and the tray that follow it.
 /// Always off when the app starts.
@@ -121,18 +119,34 @@ pub fn pick(state: &mut State, tx: &mut Tx, id: &str) {
     }
 }
 
-/// Three bars of a damage chart on a dark tile. Not the app icon yet (`assets/icon.ico`).
-fn icon() -> TrayIcon {
-    const TILE: [u8; 4] = [0x1c, 0x1c, 0x20, 0xff];
-    const BAR: [u8; 4] = [0xf2, 0xb8, 0x4b, 0xff];
-    /// Top row and length of each bar.
-    const BARS: [(u32, u32); 3] = [(6, 22), (14, 15), (22, 9)];
-    let pixels = (0..ICON * ICON).flat_map(|i| {
-        let (x, y) = (i % ICON, i / ICON);
-        let bar = BARS.iter().any(|&(top, long)| (top..top + 5).contains(&y) && (5..5 + long).contains(&x));
-        if bar { BAR } else { TILE }
-    });
-    TrayIcon::rgba(ICON, ICON, pixels.collect())
+/// The app icon, `assets/icon.ico`, in each of its bitmap sizes: Windows takes the one closest to
+/// what the tray draws at the display's scale (16, 20, 24, 28 or 32 px from 100% to 200%).
+pub fn icon() -> TrayIcon {
+    let mut images = bitmaps(include_bytes!("../assets/icon.ico"));
+    let (size, rgba) = images.next().expect("assets/icon.ico has bitmaps");
+    images.fold(TrayIcon::rgba(size, size, rgba), |icon, (size, rgba)| icon.with_rgba(size, size, rgba))
+}
+
+/// Each square 32-bit bitmap in an `.ico` as straight RGBA rows, top down. `make-ico.py` writes
+/// these up to 128 px; the PNG images are left out.
+fn bitmaps(ico: &[u8]) -> impl Iterator<Item = (u32, Vec<u8>)> + '_ {
+    let u16_at = |at: usize| u16::from_le_bytes([ico[at], ico[at + 1]]);
+    let u32_at = |at: usize| u32::from_le_bytes(ico[at..at + 4].try_into().unwrap());
+    (0..usize::from(u16_at(4))).filter_map(move |i| {
+        let entry = 6 + 16 * i;
+        let (len, offset) = (u32_at(entry + 8) as usize, u32_at(entry + 12) as usize);
+        let image = &ico[offset..offset + len];
+        // A bitmap starts with its 40-byte header; its height counts the mask below the colours.
+        if u32_at(offset) != 40 || u16_at(offset + 14) != 32 {
+            return None;
+        }
+        let size = u32_at(offset + 4);
+        let row = size as usize * 4;
+        let colours = &image[40..40 + row * size as usize];
+        // Rows go bottom up, in BGRA.
+        let rgba = colours.chunks_exact(row).rev().flat_map(|row| row.chunks_exact(4).flat_map(|p| [p[2], p[1], p[0], p[3]]));
+        Some((size, rgba.collect()))
+    })
 }
 
 #[cfg(test)]
@@ -151,5 +165,18 @@ mod tests {
         click_through.toggle();
         assert!(!click_through.is_on());
         assert!(!click_through.is_available());
+    }
+
+    #[test]
+    fn takes_every_bitmap_of_the_app_icon_top_row_first() {
+        let images: Vec<_> = bitmaps(include_bytes!("../assets/icon.ico")).collect();
+        let sizes: Vec<_> = images.iter().map(|(size, _)| *size).collect();
+        assert_eq!(sizes, [16, 20, 24, 28, 32, 40, 48, 64, 128]);
+        // Rows top down: the alpha matches icon.png's, which it would not upside down.
+        let (size, rgba) = &images[sizes.len() - 1];
+        let png = TrayIcon::from_png_resized(include_bytes!("../assets/icon.png"), *size).unwrap();
+        let png = png.bitmaps().next().unwrap().rgba;
+        let diff = rgba.iter().zip(png).skip(3).step_by(4).map(|(a, b)| a.abs_diff(*b) as f64).sum::<f64>();
+        assert!(diff / f64::from(size * size) < 8.0, "{}", diff / f64::from(size * size));
     }
 }

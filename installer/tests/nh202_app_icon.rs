@@ -18,9 +18,10 @@ use common::{build_on_windows, processes_in, ps, q, win, Lab, RunFolder};
 const PREFIX: &str = "eql-dps-nh202-";
 const WINDOW_LIMIT: Duration = Duration::from_secs(20);
 const SIZES: [u32; 4] = [16, 32, 48, 256];
-/// Mean difference per colour channel (0 to 255) from icon.png scaled to the same size. The usual
-/// filters stay under 4, even nearest-neighbour or a sharpened copy under 9. The mirrored picture is
-/// at 12, plain black at 26 and Windows' own icons far above.
+/// Mean difference per colour channel (0 to 255) from icon.png scaled to the same size, both drawn
+/// on white. icon.png is see-through around the swords since NH-220: the usual filters stay under
+/// 3 (nearest-neighbour under 9 from 32 px, 15 at 16 px), the mirrored picture is at 12 to 17, an
+/// empty icon at 31, the old black square near 200 and Windows' own icons far above.
 const MAX_DIFF: f64 = 10.0;
 
 /// Compares icons with `$Picture`: each image of the icon Explorer shows for `$Exe`, as
@@ -53,6 +54,12 @@ public static class Icons {
   [DllImport("user32.dll")] static extern bool GetClientRect(IntPtr h, out Box r);
   [DllImport("user32.dll")] static extern IntPtr SendMessageTimeoutW(IntPtr h, uint m, IntPtr w, IntPtr l, uint flags, uint ms, out IntPtr result);
   [DllImport("user32.dll")] static extern IntPtr GetClassLongPtrW(IntPtr h, int i);
+  [DllImport("gdi32.dll")] static extern IntPtr CreateCompatibleDC(IntPtr dc);
+  [DllImport("gdi32.dll")] static extern IntPtr CreateDIBSection(IntPtr dc, byte[] info, uint usage, out IntPtr bits, IntPtr section, uint offset);
+  [DllImport("gdi32.dll")] static extern IntPtr SelectObject(IntPtr dc, IntPtr o);
+  [DllImport("gdi32.dll")] static extern bool DeleteObject(IntPtr o);
+  [DllImport("gdi32.dll")] static extern bool DeleteDC(IntPtr dc);
+  [DllImport("gdi32.dll")] static extern bool GdiFlush();
 
   static byte[] Resource(IntPtr m, IntPtr name, int type) {
     IntPtr r = FindResourceW(m, name, (IntPtr)type);
@@ -65,6 +72,36 @@ public static class Icons {
   static int Width(byte[] b) {
     return b[0] == 0x89 ? b[16] << 24 | b[17] << 16 | b[18] << 8 | b[19] : BitConverter.ToInt32(b, 4);
   }
+  // The icon as Windows draws it on `background`, into a plain top-down 32-bit DIB, as BGRA. Not
+  // into a GDI+ Graphics' HDC: half-transparent pixels did not come out blended there.
+  static byte[] Drawn(IntPtr icon, int size, Color background) {
+    byte[] info = new byte[40];
+    BitConverter.GetBytes(40).CopyTo(info, 0);
+    BitConverter.GetBytes(size).CopyTo(info, 4);
+    BitConverter.GetBytes(-size).CopyTo(info, 8);
+    BitConverter.GetBytes((short)1).CopyTo(info, 12);
+    BitConverter.GetBytes((short)32).CopyTo(info, 14);
+    IntPtr bits;
+    IntPtr map = CreateDIBSection(IntPtr.Zero, info, 0, out bits, IntPtr.Zero, 0);
+    if (map == IntPtr.Zero) throw new Exception("CreateDIBSection failed");
+    IntPtr dc = CreateCompatibleDC(IntPtr.Zero);
+    IntPtr old = SelectObject(dc, map);
+    try {
+      byte[] bytes = new byte[size * size * 4];
+      for (int i = 0; i < bytes.Length; i += 4) {
+        bytes[i] = background.B; bytes[i + 1] = background.G; bytes[i + 2] = background.R; bytes[i + 3] = 255;
+      }
+      Marshal.Copy(bytes, 0, bits, bytes.Length);
+      if (!DrawIconEx(dc, 0, 0, icon, size, size, 0, IntPtr.Zero, 3)) throw new Exception("DrawIconEx failed");
+      GdiFlush();
+      Marshal.Copy(bits, bytes, 0, bytes.Length);
+      return bytes;
+    } finally {
+      SelectObject(dc, old);
+      DeleteDC(dc);
+      DeleteObject(map);
+    }
+  }
   static byte[] Pixels(int size, Action<Graphics> draw) {
     using (Bitmap map = new Bitmap(size, size, PixelFormat.Format32bppRgb)) {
       using (Graphics g = Graphics.FromImage(map)) { g.Clear(Color.White); draw(g); }
@@ -76,12 +113,7 @@ public static class Icons {
     }
   }
   static string Difference(IntPtr icon, int size, Image picture) {
-    byte[] a = Pixels(size, g => {
-      IntPtr dc = g.GetHdc();
-      bool ok = DrawIconEx(dc, 0, 0, icon, size, size, 0, IntPtr.Zero, 3);
-      g.ReleaseHdc(dc);
-      if (!ok) throw new Exception("DrawIconEx failed");
-    });
+    byte[] a = Drawn(icon, size, Color.White);
     byte[] b = Pixels(size, g => {
       g.InterpolationMode = InterpolationMode.HighQualityBicubic;
       g.PixelOffsetMode = PixelOffsetMode.HighQuality;
