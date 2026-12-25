@@ -194,9 +194,14 @@ fn master(message: &str) -> Option<Raw> {
 
 /// `Mirel`s warder`, `Mirel's pet`, `Mirel`s familiar`. The owner is in the name.
 pub fn possessive_owner(name: &str) -> Option<String> {
-    let caps = regex_of!(r"(?i)^(?P<owner>[a-z]+)[`']s (?:pet|warder|familiar)$").captures(name.trim())?;
+    possessive_pet(name).map(|(owner, _)| owner)
+}
+
+/// `Mirel`s warder` is `("Mirel", "warder")`.
+pub fn possessive_pet(name: &str) -> Option<(String, String)> {
+    let caps = regex_of!(r"(?i)^(?P<owner>[a-z]+)[`']s (?P<pet>pet|warder|familiar)$").captures(name.trim())?;
     let owner = caps["owner"].to_string();
-    crate::name::player_shaped(&owner).then_some(owner)
+    crate::name::player_shaped(&owner).then(|| (owner, caps["pet"].to_string()))
 }
 
 /// Exact sentences a pet addresses to you. Players also say `As you wish, oh great one.`, so that one stays out.

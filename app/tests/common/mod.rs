@@ -330,3 +330,63 @@ pub fn apart(rt: &mut Rt) {
     rt.settle_all();
     rt.frame(0.0);
 }
+
+/// A line of the damage table: a name, then DPS, share, hits, average and total.
+pub type DamageLine = (String, [u64; 5]);
+
+pub struct DrawnLine {
+    pub line: DamageLine,
+    /// Where the name is.
+    pub name_at: [f32; 4],
+}
+
+/// The lines of the damage table as drawn, top to bottom. A line ends in five numbers; an arrow
+/// next to the name is left out of it.
+pub fn damage_table(rt: &Rt) -> Vec<DrawnLine> {
+    let mut cells: Vec<([f32; 4], String)> = inside(rt, "person-skills")
+        .into_iter()
+        .filter(|e| e.visible[2] > 0.0 && e.visible[3] > 0.0)
+        .filter_map(|e| Some((e.rect, e.text?.trim().to_string())))
+        .collect();
+    let middle = |rect: [f32; 4]| rect[1] + rect[3] / 2.0;
+    cells.sort_by(|a, b| middle(a.0).total_cmp(&middle(b.0)));
+    let mut lines: Vec<Vec<([f32; 4], String)>> = Vec::new();
+    for cell in cells {
+        match lines.last_mut() {
+            Some(line) if middle(cell.0) - middle(line[0].0) < 5.0 => line.push(cell),
+            _ => lines.push(vec![cell]),
+        }
+    }
+    lines
+        .into_iter()
+        .filter_map(|mut line| {
+            line.sort_by(|a, b| a.0[0].total_cmp(&b.0[0]));
+            let numbers = line.split_off(line.len().checked_sub(5)?);
+            let numbers: Vec<u64> =
+                numbers.iter().filter_map(|(_, text)| text.trim_end_matches('%').parse().ok()).collect();
+            line.retain(|(_, text)| text.contains(char::is_alphanumeric));
+            let name_at = line.first()?.0;
+            let words: Vec<&str> =
+                line.iter().map(|(_, text)| text.trim_matches(|c: char| !c.is_alphanumeric())).collect();
+            Some(DrawnLine { line: (words.join(" "), numbers.try_into().ok()?), name_at })
+        })
+        .collect()
+}
+
+pub fn damage_lines(rt: &Rt) -> Vec<DamageLine> {
+    damage_table(rt).into_iter().map(|drawn| drawn.line).collect()
+}
+
+/// Clicks a category of the damage table where its name is.
+#[track_caller]
+pub fn click_category(rt: &mut Rt, name: &str) {
+    let found = damage_table(rt).into_iter().find(|drawn| drawn.line.0 == name);
+    let [x, y, w, h] = found.unwrap_or_else(|| panic!("no {name} line in {:?}", damage_lines(rt))).name_at;
+    let (x, y) = (x + (w / 2.0).min(8.0), y + h / 2.0);
+    rt.pointer_move(x, y);
+    rt.frame(0.0);
+    rt.pointer_down(x, y);
+    rt.frame(1.0 / 60.0);
+    rt.pointer_up(x, y);
+    apart(rt);
+}

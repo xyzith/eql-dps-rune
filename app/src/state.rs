@@ -415,7 +415,7 @@ impl State {
         self.folded[section as usize] ^= true;
     }
 
-    /// `category` is the name on screen: the pet's are apart from yours.
+    /// `category` is `近戰` for a person's own, `寵物 近戰` for that of every pet.
     pub fn is_category_open(&self, category: &str) -> bool {
         self.look.open_categories.contains(category)
     }

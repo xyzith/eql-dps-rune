@@ -36,7 +36,7 @@ pub struct Look {
     #[serde(deserialize_with = "any_number")]
     pub zoom: u8,
     pub columns: Columns,
-    /// Damage categories of the person column that show their details, by the name on screen.
+    /// Damage categories of the person column that show their details: `近戰`, or `寵物 近戰` for every pet.
     pub open_categories: BTreeSet<String>,
 }
 

@@ -1,7 +1,7 @@
 use serde::Serialize;
 use std::collections::{BTreeMap, BTreeSet};
 
-use crate::fight::{Actor, Breakdown, Named, Session};
+use crate::fight::{Actor, Breakdown, Named, Pet, Session};
 use crate::parse::{Category, MOTE_RANKS};
 use crate::time::LogStamp;
 
@@ -120,11 +120,21 @@ pub struct MaxHitView {
 #[derive(Clone, Debug, Serialize)]
 pub struct PersonView {
     pub name: String,
+    /// Their own and their pets', as in the damage list.
+    pub damage: u64,
     pub categories: Vec<CatView>,
     pub heals: Vec<SpellHeal>,
-    pub pet: Option<Vec<CatView>>,
+    /// Each pet that did damage, the biggest total first.
+    pub pets: Vec<PetView>,
     pub max_hit: Option<MaxHitView>,
     pub taken_by: Vec<TakenView>,
+}
+
+#[derive(Clone, Debug, Serialize)]
+pub struct PetView {
+    /// `warder` for `Mirel`s warder` of Mirel.
+    pub name: String,
+    pub categories: Vec<CatView>,
 }
 
 #[derive(Clone, Debug, Serialize)]
@@ -283,7 +293,7 @@ fn detail_of(session: &Session, ids: &[u64], person: Option<&str>) -> Detail {
             damage: actor.total(),
             dps: actor.total() / seconds,
             share: share(actor.total(), total),
-            hits: actor.own.hits + actor.pet.hits,
+            hits: actor.hits(),
             is_you: combined.is_you(&actor.name),
         })
         .collect();
@@ -355,8 +365,8 @@ fn person_of(combined: &crate::fight::Combined, name: &str) -> PersonView {
     let share_of = actor.map(Actor::total).unwrap_or(0);
     let seconds = combined.seconds;
     let categories = match actor {
-        Some(actor) => cats(actor, false, seconds, share_of),
-        None => cats_empty(),
+        Some(actor) => cats(&actor.own, seconds, share_of),
+        None => cats(&Breakdown::default(), seconds, share_of),
     };
     let mut heals: BTreeMap<String, SpellHeal> = BTreeMap::new();
     let healer_key = name.to_ascii_lowercase();
@@ -372,9 +382,7 @@ fn person_of(combined: &crate::fight::Combined, name: &str) -> PersonView {
     let mut heal_list: Vec<SpellHeal> = heals.into_values().collect();
     heal_list.sort_by(|a, b| b.amount.cmp(&a.amount).then_with(|| a.spell.cmp(&b.spell)));
     let is_you = combined.is_you(name);
-    let pet = actor
-        .filter(|actor| is_you || actor.pet.hits > 0)
-        .map(|actor| cats(actor, true, seconds, share_of));
+    let pets = actor.map(|actor| pets_of(actor, seconds, share_of)).unwrap_or_default();
     let mut taken_map: BTreeMap<(String, String), u64> = BTreeMap::new();
     for row in combined.taken.iter().filter(|row| row.victim_key == healer_key) {
         *taken_map.entry((row.attacker.clone(), row.category.label().to_string())).or_insert(0) += row.amount;
@@ -386,9 +394,10 @@ fn person_of(combined: &crate::fight::Combined, name: &str) -> PersonView {
     taken_by.sort_by(|a, b| b.amount.cmp(&a.amount).then_with(|| a.attacker.cmp(&b.attacker)));
     PersonView {
         name: name.to_string(),
+        damage: share_of,
         categories,
         heals: heal_list,
-        pet,
+        pets,
         // Each 你 gets the max hit of their own fights in the selection.
         max_hit: combined.max_hits.get(&healer_key).filter(|_| is_you).map(|hit| MaxHitView {
             amount: hit.amount,
@@ -400,8 +409,15 @@ fn person_of(combined: &crate::fight::Combined, name: &str) -> PersonView {
     }
 }
 
-fn cats(actor: &Actor, pet: bool, seconds: u64, share_of: u64) -> Vec<CatView> {
-    let part = if pet { &actor.pet } else { &actor.own };
+fn pets_of(actor: &Actor, seconds: u64, share_of: u64) -> Vec<PetView> {
+    let mut pets: Vec<&Pet> = actor.pets.values().collect();
+    pets.sort_by(|a, b| b.damage.total().cmp(&a.damage.total()).then_with(|| a.name.cmp(&b.name)));
+    pets.into_iter()
+        .map(|pet| PetView { name: actor.pet_label(pet), categories: cats(&pet.damage, seconds, share_of) })
+        .collect()
+}
+
+fn cats(part: &Breakdown, seconds: u64, share_of: u64) -> Vec<CatView> {
     let Breakdown { melee, bow, spell, dot, ds, melee_hits, bow_hits, spell_hits, dot_hits, ds_hits, .. } = *part;
     let (melee_names, spells, dots, shields) = (&part.melee_names, &part.spell_names, &part.dot_names, &part.ds_names);
     vec![
@@ -410,16 +426,6 @@ fn cats(actor: &Actor, pet: bool, seconds: u64, share_of: u64) -> Vec<CatView> {
         cat(Category::Spell.label(), spell, spell_hits, abilities_of(spells, seconds, share_of), seconds, share_of),
         cat(Category::Dot.label(), dot, dot_hits, abilities_of(dots, seconds, share_of), seconds, share_of),
         cat(Category::Ds.label(), ds, ds_hits, abilities_of(shields, seconds, share_of), seconds, share_of),
-    ]
-}
-
-fn cats_empty() -> Vec<CatView> {
-    vec![
-        cat(Category::Melee.label(), 0, 0, Vec::new(), 1, 0),
-        cat(Category::Bow.label(), 0, 0, Vec::new(), 1, 0),
-        cat(Category::Spell.label(), 0, 0, Vec::new(), 1, 0),
-        cat(Category::Dot.label(), 0, 0, Vec::new(), 1, 0),
-        cat(Category::Ds.label(), 0, 0, Vec::new(), 1, 0),
     ]
 }
 
@@ -592,7 +598,7 @@ mod tests {
         assert_eq!(person.categories[1].total, 30);
         assert_eq!(person.categories[2].name, "法術");
         assert_eq!(person.categories[2].abilities[0].name, "Burst of Flame");
-        let pet = person.pet.unwrap();
+        let pet = &person.pets[0].categories;
         assert_eq!(pet[0].total, 10);
         assert_eq!(person.max_hit.unwrap().amount, 30);
         assert_eq!(person.taken_by[0].attacker, "A goblin");
@@ -620,7 +626,7 @@ mod tests {
         assert_eq!(melee.total, 34);
         let lines: Vec<(&str, u64)> = melee.abilities.iter().map(|row| (row.name.as_str(), row.amount)).collect();
         assert_eq!(lines, [("普攻", 22), ("Kick", 8), ("Bash", 4)]);
-        let pet = person.pet.unwrap();
+        let pet = &person.pets[0].categories;
         assert_eq!(pet[0].total, 9);
         let pet_lines: Vec<(&str, u64)> = pet[0].abilities.iter().map(|row| (row.name.as_str(), row.amount)).collect();
         assert_eq!(pet_lines, [("Kick", 6), ("普攻", 3)]);
@@ -697,10 +703,27 @@ mod tests {
         let person = view(&session, &[id], Some("Brakka")).detail.unwrap().person.unwrap();
         let melee = &person.categories[0];
         assert_eq!((melee.total, melee.hits, melee.share, melee.dps, melee.average), (80, 1, 80, 80, 80));
-        let pet = &person.pet.unwrap()[0];
+        let pet = &person.pets[0].categories[0];
         assert_eq!((pet.total, pet.hits, pet.share, pet.average), (20, 1, 20, 20));
         assert_eq!(pet.abilities[0].name, "Kick");
         assert_eq!((pet.abilities[0].amount, pet.abilities[0].hits, pet.abilities[0].share, pet.abilities[0].average), (20, 1, 20, 20));
+    }
+
+    #[test]
+    fn pets_are_apart_named_without_their_owner_and_biggest_first() {
+        let mut session = Session::new("Brakka");
+        session.push_line(&line(0, "Jonn told you, 'Attacking a bat Master.'"));
+        session.push_line(&line(0, "Mirel`s warder told you, 'Attacking a bat Master.'"));
+        session.push_line(&line(0, "Jonn hits a bat for 20 points of damage."));
+        session.push_line(&line(0, "Brakka`s warder bites a bat for 50 points of damage."));
+        session.push_line(&line(0, "Mirel`s warder bites a bat for 30 points of damage."));
+        let id = session.fights()[0].id;
+        let detail = view(&session, &[id], Some("Brakka")).detail.unwrap();
+        assert_eq!((detail.damage_rows[0].damage, detail.damage_rows[0].hits), (100, 3));
+        let person = detail.person.unwrap();
+        let pets: Vec<(&str, u64)> = person.pets.iter().map(|pet| (pet.name.as_str(), pet.categories[0].total)).collect();
+        // A pet named after someone else keeps its whole name.
+        assert_eq!(pets, [("warder", 50), ("Mirel`s warder", 30), ("Jonn", 20)]);
     }
 
     #[test]

@@ -2,7 +2,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use crate::name::{canonical_name, player_shaped, same_name};
 use crate::parse::{
-    charm_spell, mote_rank_index, parse_message, possessive_owner, summon_spell, Category, Group, Raw,
+    charm_spell, mote_rank_index, parse_message, possessive_owner, possessive_pet, summon_spell, Category, Group, Raw,
     SUMMON_ARM_SECS,
 };
 use crate::time::{split_header, LogStamp};
@@ -13,7 +13,7 @@ pub struct Named {
     pub hits: u64,
 }
 
-/// Damage by category, with hit counts and named abilities. Used for a person and for their pet.
+/// Damage by category, with hit counts and named abilities. Used for a person and for each pet.
 #[derive(Clone, Debug, Default)]
 pub struct Breakdown {
     pub melee: u64,
@@ -75,15 +75,23 @@ impl Breakdown {
 }
 
 #[derive(Clone, Debug)]
+pub struct Pet {
+    /// As the log prints it, so `Mirel`s warder` still has its owner.
+    pub name: String,
+    pub damage: Breakdown,
+}
+
+#[derive(Clone, Debug)]
 pub struct Actor {
     pub name: String,
     pub own: Breakdown,
-    pub pet: Breakdown,
+    /// By lowercase pet name. Two pets with the same name are one: the log cannot tell them apart.
+    pub pets: BTreeMap<String, Pet>,
 }
 
 impl Actor {
     fn new(name: String) -> Self {
-        Self { name, own: Breakdown::default(), pet: Breakdown::default() }
+        Self { name, own: Breakdown::default(), pets: BTreeMap::new() }
     }
 
     pub fn personal(&self) -> u64 {
@@ -91,7 +99,30 @@ impl Actor {
     }
 
     pub fn total(&self) -> u64 {
-        self.own.total() + self.pet.total()
+        self.own.total() + self.pets.values().map(|pet| pet.damage.total()).sum::<u64>()
+    }
+
+    pub fn hits(&self) -> u64 {
+        self.own.hits + self.pets.values().map(|pet| pet.damage.hits).sum::<u64>()
+    }
+
+    /// A pet's name without this owner in it: `warder` for `Mirel`s warder`.
+    pub fn pet_label(&self, pet: &Pet) -> String {
+        match possessive_pet(&pet.name) {
+            Some((owner, short)) if owner.eq_ignore_ascii_case(&self.name) => short,
+            _ => pet.name.clone(),
+        }
+    }
+
+    fn pet_mut(&mut self, name: &str) -> &mut Breakdown {
+        let pet = self.pets.entry(name.to_ascii_lowercase());
+        &mut pet.or_insert_with(|| Pet { name: name.to_string(), damage: Breakdown::default() }).damage
+    }
+
+    fn merge_pets(&mut self, other: &Actor) {
+        for pet in other.pets.values() {
+            self.pet_mut(&pet.name).merge(&pet.damage);
+        }
     }
 }
 
@@ -514,7 +545,7 @@ impl Session {
         self.bind_pet(pet, &owner);
     }
 
-    /// Bind a pet to its owner. Rows this pet already earned on its own move onto the owner.
+    /// Bind a pet to its owner. What this pet already earned on its own moves to its row under the owner.
     fn bind_pet(&mut self, pet: &str, owner: &str) {
         let pet_name = canonical_name(pet, &self.character);
         let owner_name = canonical_name(owner, &self.character);
@@ -530,8 +561,10 @@ impl Session {
                     .actors
                     .entry(owner_key.clone())
                     .or_insert_with(|| Actor::new(owner_name.clone()));
-                slot.pet.merge(&alone.own);
-                slot.pet.merge(&alone.pet);
+                if alone.own.hits > 0 {
+                    slot.pet_mut(&alone.name).merge(&alone.own);
+                }
+                slot.merge_pets(&alone);
             }
             for heal in fight.heals.iter_mut().filter(|heal| heal.healer_key == pet_key) {
                 heal.healer = owner_name.clone();
@@ -977,7 +1010,7 @@ impl Session {
         let key = credit_name.to_ascii_lowercase();
         let actor = fight.actors.entry(key).or_insert_with(|| Actor::new(credit_name));
         if is_pet {
-            actor.pet.add(category, amount, ability);
+            actor.pet_mut(&attacker_name).add(category, amount, ability);
         } else {
             actor.own.add(category, amount, ability);
         }
@@ -1102,7 +1135,7 @@ impl Session {
                     .entry(key.clone())
                     .or_insert_with(|| Actor::new(actor.name.clone()));
                 slot.own.merge(&actor.own);
-                slot.pet.merge(&actor.pet);
+                slot.merge_pets(actor);
             }
             for heal in &fight.heals {
                 heals.entry(heal.line_id).or_insert_with(|| heal.clone());
@@ -1430,7 +1463,7 @@ mod tests {
         session.push_line(&line(2, "Gonn says, 'Following you, Master.'"));
         assert_eq!(actor_total(&session, 0, "Gonn"), 0);
         assert_eq!(actor_total(&session, 0, "Rowan"), 40);
-        assert_eq!(session.fights()[0].actors.get("rowan").unwrap().pet.melee, 30);
+        assert_eq!(session.fights()[0].actors.get("rowan").unwrap().pets["gonn"].damage.melee, 30);
         assert_eq!(heal_of(&session, 0, "Rowan"), (5, 0));
         assert_eq!(heal_of(&session, 0, "Gonn"), (0, 0));
     }
@@ -1447,7 +1480,7 @@ mod tests {
         session.push_line(&line(5, "Xabober hits a bat for 15 points of damage."));
         assert_eq!(actor_total(&session, 0, "Xabober"), 0);
         let mirel = session.fights()[0].actors.get("mirel").unwrap();
-        assert_eq!((mirel.personal(), mirel.pet.total()), (5, 40));
+        assert_eq!((mirel.personal(), mirel.pets["xabober"].damage.total()), (5, 40));
         // A group member's pet keeps the clock like the member does.
         assert_eq!(session.fights()[0].last_damage.sec, 5);
     }
@@ -1459,8 +1492,8 @@ mod tests {
         session.push_line(&line(1, "Mirel`s warder bites a bat for 20 points of damage."));
         session.push_line(&line(2, "Rowan`s pet hits a bat for 7 points of damage."));
         assert_eq!(session.fights().len(), 1);
-        assert_eq!(session.fights()[0].actors.get("mirel").unwrap().pet.melee, 20);
-        assert_eq!(session.fights()[0].actors.get("rowan").unwrap().pet.melee, 7);
+        assert_eq!(session.fights()[0].actors.get("mirel").unwrap().pets["mirel`s warder"].damage.melee, 20);
+        assert_eq!(session.fights()[0].actors.get("rowan").unwrap().pets["rowan`s pet"].damage.melee, 7);
         assert!(session.fights()[0].actors.get("mirel`s warder").is_none());
     }
 
@@ -1775,7 +1808,7 @@ mod tests {
         assert_eq!(session.fights()[0].target, "a bat");
         assert_eq!(actor_total(&session, 0, "Brakka"), 15);
         assert!(session.fights()[0].actors.get("a wolf pet").is_none());
-        assert_eq!(session.fights()[0].actors.get("brakka").unwrap().pet.melee, 15);
+        assert_eq!(session.fights()[0].actors.get("brakka").unwrap().pets["a wolf pet"].damage.melee, 15);
     }
 
     #[test]
@@ -1787,7 +1820,7 @@ mod tests {
         assert_eq!(session.fights().len(), 1);
         assert_eq!(actor_total(&session, 0, "Brakka"), 15);
         assert!(session.fights()[0].actors.get("a wolf").is_none());
-        assert_eq!(session.fights()[0].actors.get("brakka").unwrap().pet.melee, 15);
+        assert_eq!(session.fights()[0].actors.get("brakka").unwrap().pets["a wolf"].damage.melee, 15);
         assert_eq!(heal_of(&session, 0, "Brakka"), (5, 4));
         session.push_line(&line(2, "Your charm spell on a wolf wears off."));
         session.push_line(&line(3, "a wolf hits a bat for 6 points of damage."));
@@ -2298,7 +2331,7 @@ mod tests {
         assert_eq!(session.fights()[0].mob_count(), 1);
         assert_eq!(actor_total(&session, 0, "Rowan"), 160);
         assert_eq!(session.fights()[0].actors.get("rowan").unwrap().own.ds, 20);
-        assert_eq!(session.fights()[0].actors.get("rowan").unwrap().pet.melee, 40);
+        assert_eq!(session.fights()[0].actors.get("rowan").unwrap().pets["a priest of nagafen"].damage.melee, 40);
         assert_eq!(actor_total(&session, 0, "Lady Vox"), 0);
         assert_eq!(actor_total(&session, 0, "a priest of Nagafen"), 0);
         assert_eq!(taken_of(&session, 0, "Rowan"), 80);

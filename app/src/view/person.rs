@@ -10,7 +10,7 @@ use super::parts::{self, category, label, number, title, PAD};
 use crate::state::{Section, State};
 
 /// Numbers of the skill table, after the name: DPS, share, hits, average, total.
-const NUMBERS: [(&str, f32); 5] = [("DPS", 50.0), ("%", 38.0), ("次數", 40.0), ("平均", 48.0), ("總傷害", 62.0)];
+const NUMBERS: [(&str, f32); 5] = [("DPS", 50.0), ("%", 38.0), ("次數", 40.0), ("平均", 42.0), ("總傷害", 62.0)];
 /// Narrower than this the table scrolls sideways instead of squeezing the names away.
 const MIN_CONTENT: f32 = 340.0 + ARROW;
 /// Width of the arrow before a category's name. A category without one keeps the room, so names line up.
@@ -58,13 +58,13 @@ fn section(state: &State, k: &Kit, which: Section, name: &str, total: u64, tone:
 }
 
 fn skills(state: &State, k: &Kit, person: &PersonView) -> El {
-    let pet = person.pet.as_deref().unwrap_or_default();
-    let total = person.categories.iter().chain(pet).map(|cat| cat.total).sum();
     let rows: Vec<El> = person
         .categories
         .iter()
-        .flat_map(|cat| category_rows(state, k, cat, ""))
-        .chain(pet.iter().flat_map(|cat| category_rows(state, k, cat, "寵物 ")))
+        .flat_map(|cat| category_rows(state, k, cat, None))
+        .chain(person.pets.iter().flat_map(|pet| {
+            pet.categories.iter().flat_map(|cat| category_rows(state, k, cat, Some(&pet.name)))
+        }))
         .collect();
     let content = if rows.is_empty() {
         label(k, "沒有")
@@ -74,22 +74,32 @@ fn skills(state: &State, k: &Kit, person: &PersonView) -> El {
         });
         col().w_full().gap(2.0).child(header).children(rows)
     };
-    section(state, k, Section::Damage, "傷害", total, parts::damage(), content).key("person-skills")
+    section(state, k, Section::Damage, "傷害", person.damage, parts::damage(), content).key("person-skills")
 }
 
-/// A category, with its abilities below when it is open. Nothing when it was not used.
-fn category_rows(state: &State, k: &Kit, cat: &CatView, prefix: &str) -> Vec<El> {
+/// A category of the person or of one `pet`, with its abilities below when it is open. Nothing when
+/// it was not used.
+fn category_rows(state: &State, k: &Kit, cat: &CatView, pet: Option<&str>) -> Vec<El> {
     if cat.total == 0 && cat.abilities.is_empty() {
         return Vec::new();
     }
     let tone = category(&cat.name, k);
-    let name = format!("{prefix}{}", cat.name);
-    let open = state.is_category_open(&name);
+    let (name, group) = match pet {
+        // A summoned pet has a new name each time, so all pets open together.
+        Some(pet) => (format!("{pet} {}", cat.name), format!("寵物 {}", cat.name)),
+        None => (cat.name.clone(), cat.name.clone()),
+    };
+    let open = state.is_category_open(&group);
     let foldable = !cat.abilities.is_empty();
     let turn = if open { FRAC_PI_2 } else { 0.0 };
     let arrow = foldable.then(|| icon(k.glyph.triangle_right, ARROW).color(tone).icon_rotation(turn));
-    let title = text(name.as_str()).font(k.ty.text_xsmall_medium).color(tone).shrink().truncate();
-    let title = row().center_y().child(row().w(ARROW).children(arrow)).child(title);
+    let word = |shown: &str| text(shown).font(k.ty.text_xsmall_medium).color(tone);
+    // A long pet name is cut, never the category after it.
+    let pet = pet.map(|pet| word(pet).shrink().truncate());
+    let title = row()
+        .center_y()
+        .child(row().w(ARROW).children(arrow))
+        .child(row().gap(3.0).min_w(0.0).shrink().children(pet).child(word(&cat.name)));
     let head = skill_row(k, title, tone, [cat.dps, cat.share, cat.hits, cat.average, cat.total]);
     if !foldable {
         return vec![head];
@@ -100,7 +110,7 @@ fn category_rows(state: &State, k: &Kit, cat: &CatView, prefix: &str) -> Vec<El>
         .expanded(open)
         .radius(k.radius.sm)
         .hover(k.c.hover)
-        .on_press(move |state: &mut State| state.toggle_category(&name));
+        .on_press(move |state: &mut State| state.toggle_category(&group));
     let mut rows = vec![head];
     if open {
         rows.extend(cat.abilities.iter().map(|ability| {
