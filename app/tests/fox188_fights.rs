@@ -1,4 +1,4 @@
-//! NH-188: picking fights, people and zones. eql-core says what the numbers should be.
+//! FOX-188: picking fights, people and zones. eql-core says what the numbers should be.
 
 mod common;
 
@@ -49,7 +49,7 @@ fn assert_lists(rt: &Rt, detail: &Detail) {
 }
 
 #[test]
-fn ctrl_click_merges_two_fights_nh188_ac3() {
+fn ctrl_click_merges_two_fights_fox188_ac3() {
     let bench = Bench::new();
     let (mut rt, mut mirror) = bench.following_rowan(HATE);
     bench.append("Rowan", &busy_fight(10, "a bat"));
@@ -70,7 +70,7 @@ fn ctrl_click_merges_two_fights_nh188_ac3() {
 }
 
 #[test]
-fn shift_click_takes_the_listed_fights_between_nh188_ac4() {
+fn shift_click_takes_the_listed_fights_between_fox188_ac4() {
     let bench = Bench::new();
     let (mut rt, mut mirror) = bench.following_rowan(HATE);
     bench.append("Rowan", &fight(10, "a bat", 100));
@@ -95,7 +95,7 @@ fn shift_click_takes_the_listed_fights_between_nh188_ac4() {
 }
 
 #[test]
-fn clicking_a_person_fills_the_person_column_nh188_ac5() {
+fn clicking_a_person_fills_the_person_column_fox188_ac5() {
     let bench = Bench::new();
     let (mut rt, mut mirror) = bench.following_rowan(HATE);
     bench.append("Rowan", &busy_fight(10, "a bat"));
@@ -141,7 +141,7 @@ fn clicking_a_person_fills_the_person_column_nh188_ac5() {
 }
 
 #[test]
-fn a_new_fight_takes_over_the_view_nh188_ac6() {
+fn a_new_fight_takes_over_the_view_fox188_ac6() {
     let bench = Bench::new();
     let (mut rt, mut mirror) = bench.following_rowan(HATE);
     bench.append("Rowan", &busy_fight(10, "a bat"));
@@ -167,7 +167,7 @@ fn a_new_fight_takes_over_the_view_nh188_ac6() {
 }
 
 #[test]
-fn map_drawer_filters_by_zone_nh188_ac9() {
+fn map_drawer_filters_by_zone_fox188_ac9() {
     let bench = Bench::new();
     let (mut rt, mut mirror) = bench.following_rowan(FEAR);
     let greater = "You looted a Mote of Greater Potential from a ghoul's corpse and stored it in your currency";

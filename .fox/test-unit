@@ -1,12 +1,12 @@
 #!/usr/bin/env bash
-# Unit tests (TAP), run by the runner for `navihub-runner ticket test unit`:
+# Unit tests (TAP), run by the runner for `fox-runner ticket test unit`:
 # the whole root workspace (`cargo test`), turned into TAP by cargo-tap.
 set -uo pipefail
 cd "$(dirname "$0")/.."
 [[ -f $HOME/.cargo/env ]] && . "$HOME/.cargo/env"
 out=$(cargo test --workspace --no-fail-fast 2>&1)
 code=$?
-python3 .navihub/cargo-tap <<<"$out"
+python3 .fox/cargo-tap <<<"$out"
 tap=$?
 if ((code != 0)); then
 	# cargo-tap shows failed tests only; a build error has to be printed here.

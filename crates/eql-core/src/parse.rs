@@ -1,6 +1,6 @@
 /// Compiles the pattern once per call site and hands out the same `Regex`.
 /// A cloned `Regex` starts with an empty cache pool, so each match would
-/// allocate its search cache again (NH-181).
+/// allocate its search cache again (FOX-181).
 macro_rules! regex_of {
     ($pattern:expr $(,)?) => {{
         static RE: std::sync::OnceLock<regex::Regex> = std::sync::OnceLock::new();

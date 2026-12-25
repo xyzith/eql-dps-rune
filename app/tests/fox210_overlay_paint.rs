@@ -1,4 +1,4 @@
-//! NH-210: what is painted for text and buttons over the game, read from the glyphs and rects sent to the GPU.
+//! FOX-210: what is painted for text and buttons over the game, read from the glyphs and rects sent to the GPU.
 
 mod common;
 
@@ -283,7 +283,7 @@ fn fill_alpha(rt: &Rt, key: &str) -> f32 {
 }
 
 #[test]
-fn text_of_the_status_bar_and_columns_is_outlined_in_black_nh210_ac1() {
+fn text_of_the_status_bar_and_columns_is_outlined_in_black_fox210_ac1() {
     let bench = Bench::new();
     let (mut rt, mut mirror) = bench.following_rowan(HATE);
     bench.append("Rowan", &fight(10, "a bat", 100));
@@ -337,7 +337,7 @@ fn text_of_the_status_bar_and_columns_is_outlined_in_black_nh210_ac1() {
 }
 
 #[test]
-fn text_of_the_chat_column_is_outlined_in_black_nh210_ac2() {
+fn text_of_the_chat_column_is_outlined_in_black_fox210_ac2() {
     let bench = Bench::new();
     let mut rt = chatting(&bench);
 
@@ -359,7 +359,7 @@ fn text_of_the_chat_column_is_outlined_in_black_nh210_ac2() {
 }
 
 #[test]
-fn text_of_the_chat_input_is_outlined_in_black_nh210_ac2() {
+fn text_of_the_chat_input_is_outlined_in_black_fox210_ac2() {
     let bench = Bench::new();
     fake_server(&bench);
     let (mut rt, _) = bench.following_rowan(HATE);
@@ -379,7 +379,7 @@ fn text_of_the_chat_input_is_outlined_in_black_nh210_ac2() {
 }
 
 #[test]
-fn at_zero_opacity_the_map_button_is_only_text_and_still_opens_nh210_ac3() {
+fn at_zero_opacity_the_map_button_is_only_text_and_still_opens_fox210_ac3() {
     let bench = Bench::new();
     let (mut rt, _) = bench.following_rowan(HATE);
     set_opacity(&mut rt, 0);
@@ -397,7 +397,7 @@ fn at_zero_opacity_the_map_button_is_only_text_and_still_opens_nh210_ac3() {
 }
 
 #[test]
-fn the_map_button_fill_grows_with_the_opacity_nh210_ac4() {
+fn the_map_button_fill_grows_with_the_opacity_fox210_ac4() {
     let bench = Bench::new();
     let (mut rt, _) = bench.following_rowan(HATE);
     let alphas = [0, 20, 50, 80, 100].map(|percent| {
@@ -408,7 +408,7 @@ fn the_map_button_fill_grows_with_the_opacity_nh210_ac4() {
 }
 
 #[test]
-fn click_through_leaves_only_the_text_of_the_controls_nh210_ac5() {
+fn click_through_leaves_only_the_text_of_the_controls_fox210_ac5() {
     let bench = Bench::new();
     let mut rt = chatting(&bench);
     click(&mut rt, "click-through");
@@ -435,7 +435,7 @@ fn click_through_leaves_only_the_text_of_the_controls_nh210_ac5() {
 }
 
 #[test]
-fn turning_click_through_off_brings_the_chat_controls_back_nh210_ac6() {
+fn turning_click_through_off_brings_the_chat_controls_back_fox210_ac6() {
     let bench = Bench::new();
     let mut rt = chatting(&bench);
     let look = |rt: &Rt| ["chat-channel-trigger", "chat-say", "chat-send", "chat-copy"].map(|key| (key, grounds(rt, key)));

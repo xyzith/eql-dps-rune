@@ -1,4 +1,4 @@
-//! NH-202: the app icon as Windows sees it: in the exe, on the running window, and in the installer
+//! FOX-202: the app icon as Windows sees it: in the exe, on the running window, and in the installer
 //! and its uninstaller. Every icon is drawn by Windows and compared with app/assets/icon.png.
 //!
 //! Safety: the app runs from its own folder with `%APPDATA%` and `%LOCALAPPDATA%` pointed there, so
@@ -15,11 +15,11 @@ use std::time::{Duration, Instant};
 
 use common::{build_on_windows, processes_in, ps, q, win, Lab, RunFolder};
 
-const PREFIX: &str = "eql-dps-nh202-";
+const PREFIX: &str = "eql-dps-fox202-";
 const WINDOW_LIMIT: Duration = Duration::from_secs(20);
 const SIZES: [u32; 4] = [16, 32, 48, 256];
 /// Mean difference per colour channel (0 to 255) from icon.png scaled to the same size, both drawn
-/// on white. icon.png is see-through around the swords since NH-220: the usual filters stay under
+/// on white. icon.png is see-through around the swords since FOX-220: the usual filters stay under
 /// 3 (nearest-neighbour under 9 from 32 px, 15 at 16 px), the mirrored picture is at 12 to 17, an
 /// empty icon at 31, the old black square near 200 and Windows' own icons far above.
 const MAX_DIFF: f64 = 10.0;
@@ -237,7 +237,7 @@ fn assert_app_icon(what: &str, icon: &BTreeMap<u32, f64>) {
 
 #[test]
 #[cfg_attr(not(windows_reachable), ignore = "needs WSL on Windows")]
-fn exe_has_the_app_icon_in_all_sizes_nh202_ac1() {
+fn exe_has_the_app_icon_in_all_sizes_fox202_ac1() {
     let folder = Folder::new();
     let exe = folder.path().join("eql-dps.exe");
     fs::write(&exe, app()).unwrap();
@@ -247,7 +247,7 @@ fn exe_has_the_app_icon_in_all_sizes_nh202_ac1() {
 
 #[test]
 #[cfg_attr(not(windows_reachable), ignore = "needs WSL on Windows")]
-fn running_window_shows_the_app_icon_big_and_small_nh202_ac2() {
+fn running_window_shows_the_app_icon_big_and_small_fox202_ac2() {
     let folder = Folder::new();
     let exe = folder.path().join("eql-dps.exe");
     fs::write(&exe, app()).unwrap();
@@ -290,7 +290,7 @@ fn running_window_shows_the_app_icon_big_and_small_nh202_ac2() {
 
 #[test]
 #[cfg_attr(not(windows_reachable), ignore = "needs WSL on Windows")]
-fn installer_and_uninstaller_have_the_app_icon_nh202_ac3() {
+fn installer_and_uninstaller_have_the_app_icon_fox202_ac3() {
     let folder = Folder::new();
     // The real app: the installer may take the icon from it.
     let lab = Lab::with_app(app());

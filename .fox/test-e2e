@@ -1,11 +1,11 @@
 #!/usr/bin/env bash
-# E2E tests (TAP), run by the runner for `navihub-runner ticket test e2e`.
+# E2E tests (TAP), run by the runner for `fox-runner ticket test e2e`.
 # e2e here = the integration test files crates/*/tests/*.rs, plugins/*/tests/*.rs,
 # app/tests/*.rs and installer/tests/*.rs (`--list` prints them). The app's run without a window, on
 # Rune's headless runtime.
 # A ticket's new e2e tests go in a new file there. Name a test after the
-# criterion it proves with `nh<N>_ac<M>` in the function name
-# (`fn toggle_persists_nh42_ac1()`); cargo-tap shows it as `[NH-42 AC1]`.
+# criterion it proves with `fox<N>_ac<M>` in the function name
+# (`fn toggle_persists_fox42_ac1()`); cargo-tap shows it as `[FOX-42 AC1]`.
 # File arguments (relative to the repo root) run only those files.
 set -uo pipefail
 cd "$(dirname "$0")/.."
@@ -45,7 +45,7 @@ for f in "${pick[@]}"; do
 	one=$(cargo test --no-fail-fast -p "$pkg" --test "$(basename "$f" .rs)" 2>&1) || code=$?
 	out+=$one$'\n'
 done
-python3 .navihub/cargo-tap <<<"$out"
+python3 .fox/cargo-tap <<<"$out"
 tap=$?
 if ((code != 0)); then
 	# cargo-tap shows failed tests only; a build error has to be printed here.

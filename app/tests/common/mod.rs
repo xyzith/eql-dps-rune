@@ -1,4 +1,4 @@
-//! Shared by the nh188_*.rs files: a temp config and log folder, and a headless app to drive.
+//! Shared by the fox188_*.rs files: a temp config and log folder, and a headless app to drive.
 #![allow(dead_code)]
 
 use std::fs::{self, File, OpenOptions};
@@ -52,7 +52,7 @@ impl Bench {
         static NEXT: AtomicU32 = AtomicU32::new(0);
         let n = NEXT.fetch_add(1, Ordering::Relaxed);
         let nanos = SystemTime::now().duration_since(SystemTime::UNIX_EPOCH).unwrap().as_nanos();
-        let root = std::env::temp_dir().join(format!("eql-dps-nh188-{}-{nanos}-{n}", std::process::id()));
+        let root = std::env::temp_dir().join(format!("eql-dps-fox188-{}-{nanos}-{n}", std::process::id()));
         let bench = Bench { config: root.join("config"), logs: root.join("Logs"), root };
         fs::create_dir_all(&bench.config).unwrap();
         fs::create_dir_all(&bench.logs).unwrap();

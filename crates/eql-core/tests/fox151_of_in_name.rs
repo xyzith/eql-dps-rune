@@ -1,4 +1,4 @@
-// NH-151: a character whose name contains "of" (Rofellos) must still count as a healer.
+// FOX-151: a character whose name contains "of" (Rofellos) must still count as a healer.
 
 use std::io::Write;
 use std::path::PathBuf;
@@ -8,7 +8,7 @@ use eql_core::snapshot::UiSnap;
 
 fn log_path(character: &str, tag: &str) -> PathBuf {
     std::env::temp_dir().join(format!(
-        "nh151-{tag}-{}/eqlog_{character}_freeport.txt",
+        "fox151-{tag}-{}/eqlog_{character}_freeport.txt",
         std::process::id()
     ))
 }
@@ -43,7 +43,7 @@ fn cleanup(path: &PathBuf) {
 }
 
 #[test]
-fn rofellos_self_heals_count_nh151_ac1() {
+fn rofellos_self_heals_count_fox151_ac1() {
     let path = log_path("Rofellos", "ac1");
     let meter = load(
         &path,
@@ -85,7 +85,7 @@ fn rofellos_self_heals_count_nh151_ac1() {
 }
 
 #[test]
-fn grouped_rofellos_heal_counts_nh151_ac2() {
+fn grouped_rofellos_heal_counts_fox151_ac2() {
     let path = log_path("Tamsin", "ac2");
     let meter = load(
         &path,

@@ -1,4 +1,4 @@
-//! NH-211: "+N" after a fight's name counts the enemies besides the one named.
+//! FOX-211: "+N" after a fight's name counts the enemies besides the one named.
 
 mod common;
 
@@ -31,16 +31,16 @@ fn assert_row(row: &str, name: &str, labels: &[&str]) {
 }
 
 #[test]
-fn two_enemies_show_plus_one_nh211_ac1() {
+fn two_enemies_show_plus_one_fox211_ac1() {
     assert_row(&row_of_fight_with(&["a bat", "a rat"]), "a bat", &["+1"]);
 }
 
 #[test]
-fn three_enemies_show_plus_two_nh211_ac2() {
+fn three_enemies_show_plus_two_fox211_ac2() {
     assert_row(&row_of_fight_with(&["a bat", "a rat", "a wolf"]), "a bat", &["+2"]);
 }
 
 #[test]
-fn one_enemy_shows_only_its_name_nh211_ac3() {
+fn one_enemy_shows_only_its_name_fox211_ac3() {
     assert_row(&row_of_fight_with(&["a bat"]), "a bat", &[]);
 }

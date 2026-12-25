@@ -1,4 +1,4 @@
-// NH-153: switching to another character's log keeps the fights, zone stays and motes
+// FOX-153: switching to another character's log keeps the fights, zone stays and motes
 // already counted for the first character.
 
 use std::io::Write;
@@ -20,7 +20,7 @@ struct Logs {
 
 impl Logs {
     fn new(tag: &str) -> Self {
-        let dir = std::env::temp_dir().join(format!("nh153-{tag}-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("fox153-{tag}-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
         Self { dir, meter: Meter::empty(), ms: 0 }
@@ -172,7 +172,7 @@ fn ranks(zone: &ZoneStat) -> Vec<(String, u64)> {
 }
 
 #[test]
-fn both_zones_listed_with_their_character_nh153_ac1() {
+fn both_zones_listed_with_their_character_fox153_ac1() {
     let mut logs = Logs::new("ac1");
     rowan_in_hate(&mut logs);
     let before = logs.ui();
@@ -194,7 +194,7 @@ fn both_zones_listed_with_their_character_nh153_ac1() {
 }
 
 #[test]
-fn old_zone_lists_the_same_fights_after_the_switch_nh153_ac2() {
+fn old_zone_lists_the_same_fights_after_the_switch_fox153_ac2() {
     let mut logs = Logs::new("ac2");
     rowan_in_hate(&mut logs);
     let before = logs.ui();
@@ -224,7 +224,7 @@ fn old_zone_lists_the_same_fights_after_the_switch_nh153_ac2() {
 }
 
 #[test]
-fn new_fight_is_the_new_character_and_old_stays_the_old_nh153_ac3() {
+fn new_fight_is_the_new_character_and_old_stays_the_old_fox153_ac3() {
     let mut logs = Logs::new("ac3");
     rowan_in_hate(&mut logs);
 
@@ -262,7 +262,7 @@ fn new_fight_is_the_new_character_and_old_stays_the_old_nh153_ac3() {
 }
 
 #[test]
-fn old_zone_keeps_its_stay_and_motes_nh153_ac4() {
+fn old_zone_keeps_its_stay_and_motes_fox153_ac4() {
     let mut logs = Logs::new("ac4");
     rowan_in_hate(&mut logs);
     let before = logs.ui();
@@ -291,7 +291,7 @@ fn old_zone_keeps_its_stay_and_motes_nh153_ac4() {
 }
 
 #[test]
-fn shared_zone_is_one_row_with_both_characters_summed_nh153_ac5() {
+fn shared_zone_is_one_row_with_both_characters_summed_fox153_ac5() {
     let mut logs = Logs::new("ac5");
     rowan_in_hate(&mut logs); // Rowan: 40 s, 16 points (Major) in Hate, fights on a bat and a rat.
 
@@ -321,7 +321,7 @@ fn shared_zone_is_one_row_with_both_characters_summed_nh153_ac5() {
 }
 
 #[test]
-fn back_to_the_first_character_adds_its_new_fight_nh153_ac6() {
+fn back_to_the_first_character_adds_its_new_fight_fox153_ac6() {
     let mut logs = Logs::new("ac6");
     rowan_in_hate(&mut logs);
 

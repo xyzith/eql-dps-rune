@@ -1,4 +1,4 @@
-//! NH-213: the categories of the damage table open and close one by one, and start closed.
+//! FOX-213: the categories of the damage table open and close one by one, and start closed.
 //! eql-core says what the numbers should be.
 
 mod common;
@@ -69,7 +69,7 @@ fn assert_open(rt: &Rt, person: &PersonView, open: &[&str], when: &str) {
 }
 
 #[test]
-fn only_the_categories_show_at_first_nh213_ac1() {
+fn only_the_categories_show_at_first_fox213_ac1() {
     let bench = Bench::new();
     let (rt, mirror, id) = brawling(&bench);
     let rowan = person(&mirror, id, "Rowan");
@@ -84,7 +84,7 @@ fn only_the_categories_show_at_first_nh213_ac1() {
 }
 
 #[test]
-fn a_click_shows_the_details_and_another_hides_them_nh213_ac2() {
+fn a_click_shows_the_details_and_another_hides_them_fox213_ac2() {
     let bench = Bench::new();
     let (mut rt, mirror, id) = brawling(&bench);
     let rowan = person(&mirror, id, "Rowan");
@@ -100,7 +100,7 @@ fn a_click_shows_the_details_and_another_hides_them_nh213_ac2() {
 }
 
 #[test]
-fn a_category_without_details_does_nothing_nh213_ac2() {
+fn a_category_without_details_does_nothing_fox213_ac2() {
     let bench = Bench::new();
     let (mut rt, mirror, id) = brawling(&bench);
     let rowan = person(&mirror, id, "Rowan");
@@ -115,7 +115,7 @@ fn a_category_without_details_does_nothing_nh213_ac2() {
 }
 
 #[test]
-fn the_pet_opens_apart_from_you_nh213_ac3() {
+fn the_pet_opens_apart_from_you_fox213_ac3() {
     let bench = Bench::new();
     let (mut rt, mut mirror) = bench.following_rowan(HATE);
     bench.append("Rowan", &[at(9, "a wolf told you, 'Attacking a bat Master.'")]);
@@ -145,7 +145,7 @@ fn the_pet_opens_apart_from_you_nh213_ac3() {
 }
 
 #[test]
-fn another_person_keeps_it_open_nh213_ac4() {
+fn another_person_keeps_it_open_fox213_ac4() {
     let bench = Bench::new();
     let (mut rt, mirror, id) = brawling(&bench);
     click_category(&mut rt, MELEE);
@@ -159,7 +159,7 @@ fn another_person_keeps_it_open_nh213_ac4() {
 }
 
 #[test]
-fn another_fight_keeps_it_open_nh213_ac4() {
+fn another_fight_keeps_it_open_fox213_ac4() {
     let bench = Bench::new();
     let (mut rt, mut mirror) = bench.following_rowan(HATE);
     bench.append("Rowan", &brawl(10, "a bat"));
@@ -179,7 +179,7 @@ fn another_fight_keeps_it_open_nh213_ac4() {
 }
 
 #[test]
-fn new_damage_keeps_it_open_nh213_ac4() {
+fn new_damage_keeps_it_open_fox213_ac4() {
     let bench = Bench::new();
     let (mut rt, mut mirror, id) = brawling(&bench);
     click_category(&mut rt, MELEE);
@@ -206,7 +206,7 @@ fn new_damage_keeps_it_open_nh213_ac4() {
 }
 
 #[test]
-fn a_restart_keeps_it_open_nh213_ac5() {
+fn a_restart_keeps_it_open_fox213_ac5() {
     let bench = Bench::new();
     let (mut rt, mirror, id) = brawling(&bench);
     click_category(&mut rt, MELEE);

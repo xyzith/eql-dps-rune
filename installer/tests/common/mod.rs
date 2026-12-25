@@ -16,7 +16,7 @@ use serde_json::{json, Value};
 const POWERSHELL: &str = "/mnt/c/Windows/System32/WindowsPowerShell/v1.0/powershell.exe";
 const NAME_PREFIX: &str = "EQL DPS Test ";
 const ID_PREFIX: &str = "dev.eql.dps.test-";
-const ROOT_PREFIX: &str = "eql-dps-nh190-";
+const ROOT_PREFIX: &str = "eql-dps-fox190-";
 const UNINSTALL: &str = r"HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall";
 /// Tauri's own key; the new installer does not write it.
 const TAURI: &str = r"HKCU:\Software\eql";
@@ -209,7 +209,7 @@ fn nsis_zip(url: &str, hash: &str) -> PathBuf {
 // ---- The real app, built on Windows ----
 
 /// Shared by every test that builds the app, so Rune is compiled once.
-const BUILD_PREFIX: &str = "eql-dps-nh208-";
+const BUILD_PREFIX: &str = "eql-dps-fox208-";
 /// A cold build takes about four minutes.
 const BUILD_LIMIT: Duration = Duration::from_secs(20 * 60);
 

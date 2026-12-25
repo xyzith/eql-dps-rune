@@ -1,4 +1,4 @@
-//! NH-208: click-through and the tray menu. There is no tray without a desktop, so these ask
+//! FOX-208: click-through and the tray menu. There is no tray without a desktop, so these ask
 //! `eql_dps::tray` what the menu shows and tell it what was chosen.
 
 mod common;
@@ -89,7 +89,7 @@ fn config(bench: &Bench) -> BTreeMap<String, String> {
 }
 
 #[test]
-fn the_button_turns_it_on_and_the_tray_shows_it_nh208_ac3() {
+fn the_button_turns_it_on_and_the_tray_shows_it_fox208_ac3() {
     let bench = Bench::new();
     let mut rt = bench.open();
     ready(&mut rt);
@@ -102,7 +102,7 @@ fn the_button_turns_it_on_and_the_tray_shows_it_nh208_ac3() {
 }
 
 #[test]
-fn the_tray_turns_it_off_and_the_controls_work_again_nh208_ac4() {
+fn the_tray_turns_it_off_and_the_controls_work_again_fox208_ac4() {
     let bench = Bench::new();
     let mut rt = bench.open();
     ready(&mut rt);
@@ -125,7 +125,7 @@ fn the_tray_turns_it_off_and_the_controls_work_again_nh208_ac4() {
 }
 
 #[test]
-fn the_tray_can_turn_it_on_too_nh208_ac3_nh208_ac4() {
+fn the_tray_can_turn_it_on_too_fox208_ac3_fox208_ac4() {
     let bench = Bench::new();
     let mut rt = bench.open();
     ready(&mut rt);
@@ -139,7 +139,7 @@ fn the_tray_can_turn_it_on_too_nh208_ac3_nh208_ac4() {
 
 /// 結束 is the only way to end the app while clicks pass through.
 #[test]
-fn the_tray_can_end_the_app_while_it_is_on_nh208_ac4() {
+fn the_tray_can_end_the_app_while_it_is_on_fox208_ac4() {
     let bench = Bench::new();
     let mut rt = bench.open();
     ready(&mut rt);
@@ -158,7 +158,7 @@ fn the_tray_can_end_the_app_while_it_is_on_nh208_ac4() {
 }
 
 #[test]
-fn only_the_controls_go_away_nh208_ac7() {
+fn only_the_controls_go_away_fox208_ac7() {
     let bench = Bench::new();
     let (mut rt, mut mirror) = bench.following_rowan(HATE);
     bench.append("Rowan", &fight(10, "Alpha", 1000));
@@ -196,7 +196,7 @@ fn only_the_controls_go_away_nh208_ac7() {
 }
 
 #[test]
-fn it_is_off_after_a_restart_and_not_written_down_nh208_ac9() {
+fn it_is_off_after_a_restart_and_not_written_down_fox208_ac9() {
     let bench = Bench::new();
     let (mut rt, _) = bench.following_rowan(HATE);
     ready(&mut rt);

@@ -1,7 +1,7 @@
-//! NH-220: the app icon without its black square, as Windows sees it: in the exe, on the running
+//! FOX-220: the app icon without its black square, as Windows sees it: in the exe, on the running
 //! window, and in the installer and its uninstaller. Every icon is drawn by Windows on black and on
 //! white and compared with app/assets/icon.png drawn the same way, and its corners must show only
-//! the background. Built like nh202_app_icon.rs.
+//! the background. Built like fox202_app_icon.rs.
 //!
 //! Safety: the app runs from its own folder with `%APPDATA%` and `%LOCALAPPDATA%` pointed there, so
 //! it never sees the owner's settings. The installer runs under a `Lab`'s test identity.
@@ -17,11 +17,11 @@ use std::time::{Duration, Instant};
 
 use common::{build_on_windows, processes_in, ps, q, win, Lab, RunFolder};
 
-const PREFIX: &str = "eql-dps-nh220-";
+const PREFIX: &str = "eql-dps-fox220-";
 const WINDOW_LIMIT: Duration = Duration::from_secs(20);
 const SIZES: [u32; 4] = [16, 32, 48, 256];
 /// Mean difference per colour channel (0 to 255) from icon.png scaled to the same size, the worse
-/// of black and white behind both. The same bound as NH-202: a fair resize stays well under it; the
+/// of black and white behind both. The same bound as FOX-202: a fair resize stays well under it; the
 /// old picture with its black square is far above on white, a blank icon far above on black.
 const MAX_DIFF: f64 = 10.0;
 
@@ -278,7 +278,7 @@ fn assert_transparent_app_icon(what: &str, icon: &BTreeMap<u32, Look>) {
 
 #[test]
 #[cfg_attr(not(windows_reachable), ignore = "needs WSL on Windows")]
-fn exe_has_the_transparent_app_icon_in_all_sizes_nh220_ac4() {
+fn exe_has_the_transparent_app_icon_in_all_sizes_fox220_ac4() {
     let folder = Folder::new();
     let exe = folder.path().join("eql-dps.exe");
     fs::write(&exe, app()).unwrap();
@@ -288,7 +288,7 @@ fn exe_has_the_transparent_app_icon_in_all_sizes_nh220_ac4() {
 
 #[test]
 #[cfg_attr(not(windows_reachable), ignore = "needs WSL on Windows")]
-fn running_window_shows_the_transparent_app_icon_big_and_small_nh220_ac5() {
+fn running_window_shows_the_transparent_app_icon_big_and_small_fox220_ac5() {
     let folder = Folder::new();
     let exe = folder.path().join("eql-dps.exe");
     fs::write(&exe, app()).unwrap();
@@ -333,7 +333,7 @@ fn running_window_shows_the_transparent_app_icon_big_and_small_nh220_ac5() {
 
 #[test]
 #[cfg_attr(not(windows_reachable), ignore = "needs WSL on Windows")]
-fn installer_and_uninstaller_have_the_transparent_app_icon_nh220_ac6() {
+fn installer_and_uninstaller_have_the_transparent_app_icon_fox220_ac6() {
     let folder = Folder::new();
     // The real app: the installer may take the icon from it.
     let lab = Lab::with_app(app());

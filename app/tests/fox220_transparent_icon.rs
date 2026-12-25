@@ -1,4 +1,4 @@
-//! NH-220: app/assets/icon.png without its black square, and the tray icon made from it in every
+//! FOX-220: app/assets/icon.png without its black square, and the tray icon made from it in every
 //! size the tray asks for.
 
 use std::collections::BTreeSet;
@@ -10,7 +10,7 @@ const SIDE: u32 = 1024;
 /// What the tray takes at 100%, 125%, 150% and 200% display scale.
 const TRAY_SIZES: [u32; 4] = [16, 20, 24, 32];
 /// Mean difference per colour channel (0 to 255) from icon.png scaled to the same size, drawn on
-/// black and on white (the larger one counts). As in NH-202: a fair resize stays well under it, the
+/// black and on white (the larger one counts). As in FOX-202: a fair resize stays well under it, the
 /// three bars, a blank square or the picture with its black square still there are far above.
 const MAX_DIFF: f64 = 10.0;
 const BACKGROUNDS: [[u8; 3]; 2] = [[0, 0, 0], [255, 255, 255]];
@@ -73,7 +73,7 @@ fn difference(a: &[u8], b: &[u8]) -> f64 {
 }
 
 #[test]
-fn tray_icon_is_the_transparent_app_icon_in_every_image_nh220_ac1() {
+fn tray_icon_is_the_transparent_app_icon_in_every_image_fox220_ac1() {
     let icon = eql_dps::tray::icon();
     let mut wrong = Vec::new();
     let mut corners = Vec::new();
@@ -100,7 +100,7 @@ fn tray_icon_is_the_transparent_app_icon_in_every_image_nh220_ac1() {
 }
 
 #[test]
-fn tray_icon_has_each_size_the_tray_asks_for_nh220_ac2() {
+fn tray_icon_has_each_size_the_tray_asks_for_fox220_ac2() {
     let icon = eql_dps::tray::icon();
     let sizes: Vec<(u32, u32)> = icon.bitmaps().map(|b| (b.width, b.height)).collect();
     let square: BTreeSet<u32> = sizes.iter().filter(|(w, h)| w == h).map(|(w, _)| *w).collect();
@@ -110,7 +110,7 @@ fn tray_icon_has_each_size_the_tray_asks_for_nh220_ac2() {
 }
 
 #[test]
-fn icon_png_has_clear_corners_soft_glow_and_opaque_swords_nh220_ac3() {
+fn icon_png_has_clear_corners_soft_glow_and_opaque_swords_fox220_ac3() {
     let picture = picture();
     assert_eq!((picture.width, picture.height), (SIDE, SIDE), "app/assets/icon.png is 1024×1024");
 

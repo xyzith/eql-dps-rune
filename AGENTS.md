@@ -2,7 +2,7 @@
 
 EverQuest Legends 的傷害統計（Rune 視窗 + Rust 核心）。只出 Windows 版，Linux 只用來跑測試，不做 Web。
 
-戰鬥怎麼算，以程式和 `crates/eql-core` 的測試為準。核心 crates 搬自 eql-dps（1276eb3），`crates/eql-core/tests/nh187_same_result_as_eql_dps.rs` 釘住它當時的結果。
+戰鬥怎麼算，以程式和 `crates/eql-core` 的測試為準。核心 crates 搬自 eql-dps（1276eb3），`crates/eql-core/tests/fox187_same_result_as_eql_dps.rs` 釘住它當時的結果。
 
 ## 結構
 
@@ -85,7 +85,7 @@ Windows 的 socket 是 named pipe：`\\.\pipe\eql-dps`。只要看畫面長怎�
 
 `installer/tests/` 從 WSL 叫 Windows 真的編、真的裝，用測試專用的產品名稱，結束後清掉，不碰已經裝好的 EQL DPS。沒有 Windows 的機器（例如 Agent）上會標成略過。
 
-`nh208_overlay.rs` 也在這裡：它用 Windows 的 cargo 編 `app/examples/overlay_probe.rs`，從 PowerShell 量真的視窗（邊框、穿透樣式）。要量真視窗的測試照它寫。編譯快取留在 Windows 的 `%TEMP%\eql-dps-nh208-target`，可以刪，下次重編約四分鐘。
+`fox208_overlay.rs` 也在這裡：它用 Windows 的 cargo 編 `app/examples/overlay_probe.rs`，從 PowerShell 量真的視窗（邊框、穿透樣式）。要量真視窗的測試照它寫。編譯快取留在 Windows 的 `%TEMP%\eql-dps-fox208-target`，可以刪，下次重編約四分鐘。
 
 ## 測試
 
@@ -104,8 +104,8 @@ let tree = rt.accessibility_json(); // 根節點是視窗，名字就是標題�
 
 Windows 專用的程式可以在 Linux 上做型別檢查：`rustup target add x86_64-pc-windows-msvc`，然後 `cargo check -p eql-dps --target x86_64-pc-windows-msvc`。
 
-## navihub 工單
+## Quick Brown Fox 工單
 
-- `.navihub/test-unit` 跑整個 workspace 的 `cargo test`；`.navihub/test-e2e` 只跑整合測試檔（`crates/*/tests/*.rs`、`plugins/*/tests/*.rs`、`app/tests/*.rs`、`installer/tests/*.rs`）。兩支都經過 `.navihub/cargo-tap` 轉成 TAP。
-- 工單的驗收標準寫在測試函式名稱裡，用 `nh<N>_ac<M>`（例如 `fn toggle_persists_nh42_ac1()`），`cargo-tap` 會把它轉成 `[NH-42 AC1]`。
-- 新的 e2e 測試一律開新檔 `nh<N>_<主題>.rs`，放在它測的那個 crate 的 `tests/`：畫面放 `app/tests/`，戰鬥放 `crates/eql-core/tests/`，讀檔放 `crates/eql-log/tests/`，聊天放 `plugins/eql-chat/tests/`，安裝檔和要量 Windows 真視窗的放 `installer/tests/`。不要加進已經有的測試檔。不需要畫面的測試不要放 `app/`，免得要先編 Rune。
+- `.fox/test-unit` 跑整個 workspace 的 `cargo test`；`.fox/test-e2e` 只跑整合測試檔（`crates/*/tests/*.rs`、`plugins/*/tests/*.rs`、`app/tests/*.rs`、`installer/tests/*.rs`）。兩支都經過 `.fox/cargo-tap` 轉成 TAP。
+- 工單的驗收標準寫在測試函式名稱裡，用 `fox<N>_ac<M>`（例如 `fn toggle_persists_fox42_ac1()`），`cargo-tap` 會把它轉成 `[FOX-42 AC1]`。
+- 新的 e2e 測試一律開新檔 `fox<N>_<主題>.rs`，放在它測的那個 crate 的 `tests/`：畫面放 `app/tests/`，戰鬥放 `crates/eql-core/tests/`，讀檔放 `crates/eql-log/tests/`，聊天放 `plugins/eql-chat/tests/`，安裝檔和要量 Windows 真視窗的放 `installer/tests/`。不要加進已經有的測試檔。不需要畫面的測試不要放 `app/`，免得要先編 Rune。

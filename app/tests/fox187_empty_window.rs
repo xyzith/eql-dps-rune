@@ -1,20 +1,20 @@
-// NH-187 AC2: the app starts on a Linux without a display and its first frame draws the window: with no
+// FOX-187 AC2: the app starts on a Linux without a display and its first frame draws the window: with no
 // log to read, it says so.
 
 use std::process::Command;
 
 use rune::Env;
 
-const TEST: &str = "first_frame_says_there_is_no_log_without_a_display_nh187_ac2";
-const CHILD: &str = "NH187_WITHOUT_DISPLAY";
+const TEST: &str = "first_frame_says_there_is_no_log_without_a_display_fox187_ac2";
+const CHILD: &str = "FOX187_WITHOUT_DISPLAY";
 
 #[test]
-fn first_frame_says_there_is_no_log_without_a_display_nh187_ac2() {
+fn first_frame_says_there_is_no_log_without_a_display_fox187_ac2() {
     if std::env::var_os(CHILD).is_some() {
         return first_frame_says_there_is_no_log();
     }
     // The app's own settings folder, not the one of whoever runs the tests.
-    let config = std::env::temp_dir().join(format!("eql-dps-nh187-{}", std::process::id()));
+    let config = std::env::temp_dir().join(format!("eql-dps-fox187-{}", std::process::id()));
     // Run this same test again in a process that has no display, whatever this machine has.
     let out = Command::new(std::env::current_exe().unwrap())
         .args(["--exact", TEST, "--nocapture"])

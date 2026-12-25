@@ -1,11 +1,11 @@
-//! NH-188: which log the app follows, and what the status bar says about it.
+//! FOX-188: which log the app follows, and what the status bar says about it.
 
 mod common;
 
 use common::*;
 
 #[test]
-fn remembered_log_shows_status_and_current_zone_fights_nh188_ac1() {
+fn remembered_log_shows_status_and_current_zone_fights_fox188_ac1() {
     let bench = Bench::new();
     bench.append("Rowan", &[enter(0, FEAR)]);
     bench.remember("Rowan");
@@ -36,7 +36,7 @@ fn remembered_log_shows_status_and_current_zone_fights_nh188_ac1() {
 }
 
 #[test]
-fn no_log_anywhere_nh188_ac2() {
+fn no_log_anywhere_fox188_ac2() {
     let bench = Bench::new();
     let mut rt = bench.open();
     wait_text(&mut rt, "status-follow", "找不到 log");
@@ -46,7 +46,7 @@ fn no_log_anywhere_nh188_ac2() {
 }
 
 #[test]
-fn remembered_log_and_folder_are_gone_nh188_ac2() {
+fn remembered_log_and_folder_are_gone_fox188_ac2() {
     let bench = Bench::new();
     bench.remember("Rowan");
     std::fs::remove_dir(&bench.logs).unwrap();
@@ -57,7 +57,7 @@ fn remembered_log_and_folder_are_gone_nh188_ac2() {
 }
 
 #[test]
-fn follows_the_character_who_writes_next_nh188_ac7() {
+fn follows_the_character_who_writes_next_fox188_ac7() {
     let bench = Bench::new();
     bench.append("Tamsin", &[enter(0, HATE)]);
     bench.written("Tamsin", -600);
@@ -88,7 +88,7 @@ fn follows_the_character_who_writes_next_nh188_ac7() {
 }
 
 #[test]
-fn picking_a_log_stops_auto_until_auto_is_picked_nh188_ac8() {
+fn picking_a_log_stops_auto_until_auto_is_picked_fox188_ac8() {
     let bench = Bench::new();
     bench.append("Tamsin", &[enter(0, HATE)]);
     bench.written("Tamsin", -600);
@@ -114,7 +114,7 @@ fn picking_a_log_stops_auto_until_auto_is_picked_nh188_ac8() {
 }
 
 #[test]
-fn a_log_written_after_the_start_is_picked_up_nh188_ac2() {
+fn a_log_written_after_the_start_is_picked_up_fox188_ac2() {
     let bench = Bench::new();
     let mut rt = bench.open();
     wait_text(&mut rt, "status-follow", "找不到 log");
@@ -124,7 +124,7 @@ fn a_log_written_after_the_start_is_picked_up_nh188_ac2() {
 }
 
 #[test]
-fn a_remembered_log_that_comes_back_is_picked_up_nh188_ac1() {
+fn a_remembered_log_that_comes_back_is_picked_up_fox188_ac1() {
     let bench = Bench::new();
     bench.remember("Rowan");
     let mut rt = bench.open_with(&bench.empty_dir());
@@ -135,7 +135,7 @@ fn a_remembered_log_that_comes_back_is_picked_up_nh188_ac1() {
 }
 
 #[test]
-fn a_remembered_log_that_is_gone_gives_way_to_the_default_folder_nh188_ac1() {
+fn a_remembered_log_that_is_gone_gives_way_to_the_default_folder_fox188_ac1() {
     let bench = Bench::new();
     bench.append("Rowan", &[enter(0, HATE)]);
     std::fs::write(bench.config.join("log-path.txt"), "/nowhere/eqlog_Tamsin_freeport.txt").unwrap();
@@ -144,7 +144,7 @@ fn a_remembered_log_that_is_gone_gives_way_to_the_default_folder_nh188_ac1() {
 }
 
 #[test]
-fn picking_the_current_log_keeps_the_fight_going_nh188_ac8() {
+fn picking_the_current_log_keeps_the_fight_going_fox188_ac8() {
     let bench = Bench::new();
     let (mut rt, mut mirror) = bench.following_rowan(HATE);
     bench.append("Rowan", &[at(10, "You slash a bat for 40 points of damage.")]);
@@ -161,7 +161,7 @@ fn picking_the_current_log_keeps_the_fight_going_nh188_ac8() {
 }
 
 #[test]
-fn a_fight_of_the_character_before_shows_that_character_nh188_ac7() {
+fn a_fight_of_the_character_before_shows_that_character_fox188_ac7() {
     let bench = Bench::new();
     bench.append("Tamsin", &[enter(0, HATE)]);
     bench.written("Tamsin", -600);

@@ -1,4 +1,4 @@
-//! NH-189: the chat column, with a fake translation server on this machine.
+//! FOX-189: the chat column, with a fake translation server on this machine.
 
 mod common;
 
@@ -170,7 +170,7 @@ fn clipboard(clip: &rune::clipboard::MemoryClipboard) -> String {
 }
 
 #[test]
-fn without_a_translation_server_there_is_no_chat_nh189_ac1() {
+fn without_a_translation_server_there_is_no_chat_fox189_ac1() {
     let bench = Bench::new();
     let (mut rt, mut mirror) = bench.following_rowan(HATE);
     bench.append("Rowan", &[guild(5, "Mirel", JOIN)]);
@@ -192,7 +192,7 @@ fn without_a_translation_server_there_is_no_chat_nh189_ac1() {
 }
 
 #[test]
-fn a_guild_line_shows_its_translation_above_the_original_nh189_ac2() {
+fn a_guild_line_shows_its_translation_above_the_original_fox189_ac2() {
     let server = FakeServer::start(Mode::Answer);
     let bench = Bench::new();
     server.configure(&bench);
@@ -223,7 +223,7 @@ fn a_guild_line_shows_its_translation_above_the_original_nh189_ac2() {
 }
 
 #[test]
-fn retry_translates_the_line_that_failed_nh189_ac3() {
+fn retry_translates_the_line_that_failed_fox189_ac3() {
     let server = FakeServer::start(Mode::Fail);
     let bench = Bench::new();
     server.configure(&bench);
@@ -246,7 +246,7 @@ fn retry_translates_the_line_that_failed_nh189_ac3() {
 }
 
 #[test]
-fn group_line_is_copied_only_by_the_button_nh189_ac4() {
+fn group_line_is_copied_only_by_the_button_fox189_ac4() {
     let server = FakeServer::start(Mode::Answer);
     let bench = Bench::new();
     server.configure(&bench);
@@ -269,7 +269,7 @@ fn group_line_is_copied_only_by_the_button_nh189_ac4() {
 }
 
 #[test]
-fn guild_is_the_first_channel_and_the_button_submits_nh189_ac4() {
+fn guild_is_the_first_channel_and_the_button_submits_fox189_ac4() {
     let server = FakeServer::start(Mode::Answer);
     let bench = Bench::new();
     server.configure(&bench);
@@ -309,7 +309,7 @@ fn wait_columns(rt: &mut Rt, mirror: &Mirror, id: u64) -> [u64; 3] {
 }
 
 #[test]
-fn fights_keep_updating_while_the_server_hangs_nh189_ac5() {
+fn fights_keep_updating_while_the_server_hangs_fox189_ac5() {
     let server = FakeServer::start(Mode::Hang);
     let bench = Bench::new();
     server.configure(&bench);

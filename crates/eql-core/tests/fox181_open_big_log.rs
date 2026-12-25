@@ -1,4 +1,4 @@
-// NH-181: opening a big log (the last 8MB are scanned) is fast, and parsing gives the same results.
+// FOX-181: opening a big log (the last 8MB are scanned) is fast, and parsing gives the same results.
 
 use std::collections::BTreeMap;
 use std::io::{BufWriter, Write};
@@ -115,7 +115,7 @@ fn build_log(bytes: usize) -> Log {
 }
 
 fn temp_log(tag: &str) -> (PathBuf, PathBuf) {
-    let dir = std::env::temp_dir().join(format!("nh181-{tag}-{}", std::process::id()));
+    let dir = std::env::temp_dir().join(format!("fox181-{tag}-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).unwrap();
     let path = dir.join(format!("eqlog_{CHARACTER}_freeport.txt"));
@@ -144,7 +144,7 @@ fn within<T: Send + 'static>(limit: Duration, what: &str, work: impl FnOnce() ->
 }
 
 #[test]
-fn opens_8mb_log_within_15s_nh181_ac1() {
+fn opens_8mb_log_within_15s_fox181_ac1() {
     let (dir, path) = temp_log("ac1");
     let log = build_log(LOG_BYTES);
     assert!(log.text.len() as u64 <= SCAN_BYTES && log.text.len() > 8_000_000);
@@ -158,7 +158,7 @@ fn opens_8mb_log_within_15s_nh181_ac1() {
         meter.ui(&[], None).zone
     });
     let _ = std::fs::remove_dir_all(&dir);
-    eprintln!("nh181 ac1: open+poll of {} bytes took {took:?}", log.text.len());
+    eprintln!("fox181 ac1: open+poll of {} bytes took {took:?}", log.text.len());
     assert_eq!(zone, ZONE, "the scan of the window still finds the zone");
 }
 
@@ -183,7 +183,7 @@ fn expected(fight: &[String]) -> Totals {
 }
 
 #[test]
-fn fights_damage_and_heals_match_parse_message_nh181_ac2() {
+fn fights_damage_and_heals_match_parse_message_fox181_ac2() {
     let (dir, path) = temp_log("ac2");
     let log = build_log(LOG_BYTES);
     // Open an empty log, then let the poll read every line through the session.
@@ -210,7 +210,7 @@ fn fights_damage_and_heals_match_parse_message_nh181_ac2() {
             .collect::<Vec<(String, Totals)>>()
     });
     let _ = std::fs::remove_dir_all(&dir);
-    eprintln!("nh181 ac2: open+poll of {} bytes ({} fights) took {took:?}", log.text.len(), log.fights.len());
+    eprintln!("fox181 ac2: open+poll of {} bytes ({} fights) took {took:?}", log.text.len(), log.fights.len());
 
     let want: Vec<(String, Totals)> = log.fights.iter().map(|(mob, lines)| (mob.clone(), expected(lines))).collect();
     assert!(want.len() > 100, "the log has many fights: {}", want.len());

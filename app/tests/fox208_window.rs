@@ -1,4 +1,4 @@
-//! NH-208: a window without a frame: moving, resizing and closing it, and a background that can go
+//! FOX-208: a window without a frame: moving, resizing and closing it, and a background that can go
 //! all the way to clear.
 
 mod common;
@@ -93,7 +93,7 @@ fn blank_points(rt: &Rt) -> Vec<(f32, f32)> {
 }
 
 #[test]
-fn a_press_on_a_blank_part_of_the_status_bar_moves_the_window_nh208_ac5() {
+fn a_press_on_a_blank_part_of_the_status_bar_moves_the_window_fox208_ac5() {
     let bench = Bench::new();
     let mut rt = bench.open();
     ready(&mut rt);
@@ -106,7 +106,7 @@ fn a_press_on_a_blank_part_of_the_status_bar_moves_the_window_nh208_ac5() {
 }
 
 #[test]
-fn a_press_on_a_status_bar_control_does_not_move_the_window_nh208_ac5() {
+fn a_press_on_a_status_bar_control_does_not_move_the_window_fox208_ac5() {
     let bench = Bench::new();
     let mut rt = bench.open();
     ready(&mut rt);
@@ -122,7 +122,7 @@ fn a_press_on_a_status_bar_control_does_not_move_the_window_nh208_ac5() {
 }
 
 #[test]
-fn a_press_on_an_edge_or_corner_resizes_that_way_nh208_ac5() {
+fn a_press_on_an_edge_or_corner_resizes_that_way_fox208_ac5() {
     let bench = Bench::new();
     let mut rt = bench.open();
     ready(&mut rt);
@@ -158,7 +158,7 @@ fn chat_server(bench: &Bench) -> PathBuf {
 }
 
 #[test]
-fn the_close_button_ends_the_app_like_the_title_bar_did_nh208_ac6() {
+fn the_close_button_ends_the_app_like_the_title_bar_did_fox208_ac6() {
     let bench = Bench::new();
     let pid_file = chat_server(&bench);
     let mut rt = bench.open();
@@ -230,7 +230,7 @@ fn assert_text_is_solid(rt: &mut Rt) {
 }
 
 #[test]
-fn the_background_goes_clear_and_the_text_stays_solid_nh208_ac8() {
+fn the_background_goes_clear_and_the_text_stays_solid_fox208_ac8() {
     let bench = Bench::new();
     let (mut rt, mut mirror) = bench.following_rowan(HATE);
     bench.append("Rowan", &fight(10, "Alpha", 1000));
@@ -264,7 +264,7 @@ fn the_background_goes_clear_and_the_text_stays_solid_nh208_ac8() {
 }
 
 #[test]
-fn the_right_and_bottom_edges_leave_the_scroll_bars_alone_nh208_ac5() {
+fn the_right_and_bottom_edges_leave_the_scroll_bars_alone_fox208_ac5() {
     let bench = Bench::new();
     let mut rt = bench.open();
     ready(&mut rt);

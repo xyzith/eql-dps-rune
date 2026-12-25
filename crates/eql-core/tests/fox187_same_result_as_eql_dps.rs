@@ -1,4 +1,4 @@
-// NH-187 AC1: the moved eql-core reads a log the way eql-dps 1276eb3 did.
+// FOX-187 AC1: the moved eql-core reads a log the way eql-dps 1276eb3 did.
 //
 // Every number in `expected()` is output of eql-dps at commit 1276eb3, not of hand arithmetic:
 // its tree was unpacked with `git archive 1276eb3`, this file and the fixture were put in its
@@ -37,7 +37,7 @@ struct TempDir(PathBuf);
 
 impl TempDir {
     fn new() -> Self {
-        let dir = std::env::temp_dir().join(format!("nh187-ac1-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("fox187-ac1-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
         Self(dir)
@@ -132,7 +132,7 @@ fn expected() -> Vec<Fight> {
 }
 
 #[test]
-fn fights_damage_and_heals_equal_eql_dps_1276eb3_nh187_ac1() {
+fn fights_damage_and_heals_equal_eql_dps_1276eb3_fox187_ac1() {
     let (character, fights) = read_fixture();
     assert_eq!(character, "Brindle");
     let expected = expected();

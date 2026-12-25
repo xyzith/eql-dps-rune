@@ -1,4 +1,4 @@
-//! NH-188: columns, opacity and always-on-top, and that they survive a restart.
+//! FOX-188: columns, opacity and always-on-top, and that they survive a restart.
 
 mod common;
 
@@ -66,7 +66,7 @@ fn reopen(bench: &Bench, mut rt: Rt) -> Rt {
 }
 
 #[test]
-fn splitter_moves_only_its_neighbours_and_is_kept_nh188_ac10() {
+fn splitter_moves_only_its_neighbours_and_is_kept_fox188_ac10() {
     let bench = Bench::new();
     let mut rt = bench.open();
     ready(&mut rt);
@@ -108,7 +108,7 @@ fn splitter_moves_only_its_neighbours_and_is_kept_nh188_ac10() {
 }
 
 #[test]
-fn double_click_on_a_splitter_restores_widths_nh188_ac10() {
+fn double_click_on_a_splitter_restores_widths_fox188_ac10() {
     let bench = Bench::new();
     let mut rt = bench.open();
     ready(&mut rt);
@@ -132,7 +132,7 @@ fn double_click_on_a_splitter_restores_widths_nh188_ac10() {
 }
 
 #[test]
-fn the_last_column_stays_nh188_ac11() {
+fn the_last_column_stays_fox188_ac11() {
     for last in 0..3 {
         let bench = Bench::new();
         let mut rt = bench.open();
@@ -182,7 +182,7 @@ fn press(rt: &mut Rt, key: rune::Key, times: usize) {
 }
 
 #[test]
-fn opacity_and_on_top_are_kept_nh188_ac12() {
+fn opacity_and_on_top_are_kept_fox188_ac12() {
     let bench = Bench::new();
     let mut rt = bench.open();
     wait_opacity(&mut rt, 82.0);
@@ -204,7 +204,7 @@ fn opacity_and_on_top_are_kept_nh188_ac12() {
 }
 
 #[test]
-fn broken_look_file_means_defaults_nh188_ac12() {
+fn broken_look_file_means_defaults_fox188_ac12() {
     let bench = Bench::new();
     std::fs::write(bench.config.join("look.json"), "{\"opacity\": ").unwrap();
     let mut rt = bench.open();

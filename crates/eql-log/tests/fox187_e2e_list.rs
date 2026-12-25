@@ -1,9 +1,9 @@
-// NH-187 AC3: `.navihub/test-e2e --list` prints every e2e test file and runs none of them.
+// FOX-187 AC3: `.fox/test-e2e --list` prints every e2e test file and runs none of them.
 
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
 
-const THIS_FILE: &str = "crates/eql-log/tests/nh187_e2e_list.rs";
+const THIS_FILE: &str = "crates/eql-log/tests/fox187_e2e_list.rs";
 
 fn repo_root() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("../..").canonicalize().unwrap()
@@ -15,7 +15,7 @@ struct StubHome(PathBuf);
 
 impl StubHome {
     fn new() -> Self {
-        let home = std::env::temp_dir().join(format!("nh187-ac3-{}", std::process::id()));
+        let home = std::env::temp_dir().join(format!("fox187-ac3-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&home);
         let bin = home.join(".cargo/bin");
         std::fs::create_dir_all(&bin).unwrap();
@@ -38,7 +38,7 @@ impl StubHome {
     }
 
     fn test_e2e(&self, arg: &str) -> Output {
-        let script = repo_root().join(".navihub/test-e2e");
+        let script = repo_root().join(".fox/test-e2e");
         let path = format!("{}:{}", self.0.join(".cargo/bin").display(), std::env::var("PATH").unwrap());
         Command::new(&script)
             .arg(arg)
@@ -85,7 +85,7 @@ fn e2e_files_on_disk() -> Vec<String> {
 }
 
 #[test]
-fn list_prints_every_e2e_file_and_runs_nothing_nh187_ac3() {
+fn list_prints_every_e2e_file_and_runs_nothing_fox187_ac3() {
     let home = StubHome::new();
     let out = home.test_e2e("--list");
     let stderr = String::from_utf8_lossy(&out.stderr);

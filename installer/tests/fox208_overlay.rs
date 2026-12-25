@@ -1,4 +1,4 @@
-//! NH-208: what Windows itself says about the app's window: no frame, and clicks passing through.
+//! FOX-208: what Windows itself says about the app's window: no frame, and clicks passing through.
 //! Builds app/examples/overlay_probe.rs with Windows' cargo and measures its window from PowerShell.
 //!
 //! Safety: runs only its own exe, from its own folder, with its own settings and logs. It ends only
@@ -14,7 +14,7 @@ use std::time::{Duration, Instant};
 
 use common::{build_on_windows, processes_in, ps, q, win, RunFolder};
 
-const PREFIX: &str = "eql-dps-nh208-";
+const PREFIX: &str = "eql-dps-fox208-";
 const WINDOW_LIMIT: Duration = Duration::from_secs(20);
 
 const WS_EX_TOPMOST: u32 = 0x8;
@@ -167,7 +167,7 @@ fn assert_no_frame(look: &Look, when: &str) {
 
 #[test]
 #[cfg_attr(not(windows_reachable), ignore = "needs WSL on Windows")]
-fn the_window_has_no_frame_nh208_ac1() {
+fn the_window_has_no_frame_fox208_ac1() {
     let probe = Probe::start();
     assert_no_frame(&probe.look_until(Look::has_no_frame), "at start");
     // Changing the window's style must not bring the frame back.
@@ -181,7 +181,7 @@ fn the_window_has_no_frame_nh208_ac1() {
 
 #[test]
 #[cfg_attr(not(windows_reachable), ignore = "needs WSL on Windows")]
-fn clicks_pass_through_only_while_it_is_on_nh208_ac2() {
+fn clicks_pass_through_only_while_it_is_on_fox208_ac2() {
     let probe = Probe::start();
     let start = probe.look_until(|look| look.has(WS_EX_TOPMOST) && !look.has(WS_EX_TRANSPARENT));
     assert!(!start.has(WS_EX_TRANSPARENT), "off at start: {start:?}");

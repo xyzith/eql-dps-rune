@@ -1,4 +1,4 @@
-//! The real window for installer/tests/nh208_overlay.rs to measure on Windows, worked through the
+//! The real window for installer/tests/fox208_overlay.rs to measure on Windows, worked through the
 //! tray's own code. Never touches the user's settings: both folders come from the command line.
 //!
 //! `overlay_probe <config folder> <log folder> <command file>`. Each line added to the command

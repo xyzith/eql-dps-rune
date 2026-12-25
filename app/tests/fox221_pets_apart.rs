@@ -1,4 +1,4 @@
-//! NH-221: each pet has its own lines in the damage table, named after the pet.
+//! FOX-221: each pet has its own lines in the damage table, named after the pet.
 //! The numbers are worked out by hand from the log lines, rounded down.
 
 mod common;
@@ -42,7 +42,7 @@ fn assert_groups(rt: &Rt, groups: &[&[DamageLine]], when: &str) {
 }
 
 #[test]
-fn two_pets_have_their_own_rows_nh221_ac1() {
+fn two_pets_have_their_own_rows_fox221_ac1() {
     let bench = Bench::new();
     // 10 seconds. You 770, the warder 397, Jonn 333: 1500 together.
     let rt = fighting(
@@ -76,7 +76,7 @@ fn two_pets_have_their_own_rows_nh221_ac1() {
 }
 
 #[test]
-fn a_click_opens_both_pets_but_not_you_nh221_ac2() {
+fn a_click_opens_both_pets_but_not_you_fox221_ac2() {
     let bench = Bench::new();
     // 8 seconds. You 400, the warder 355, Jonn 333: 1088 together.
     let mut rt = fighting(
@@ -122,7 +122,7 @@ fn a_click_opens_both_pets_but_not_you_nh221_ac2() {
 }
 
 #[test]
-fn damage_from_before_the_master_is_known_goes_to_that_pet_nh221_ac3() {
+fn damage_from_before_the_master_is_known_goes_to_that_pet_fox221_ac3() {
     let bench = Bench::new();
     // 8 seconds. You 763, the warder 397, Jonn 245.
     let mut rt = fighting(
@@ -160,7 +160,7 @@ fn damage_from_before_the_master_is_known_goes_to_that_pet_nh221_ac3() {
 }
 
 #[test]
-fn two_fights_join_pets_of_the_same_name_only_nh221_ac4() {
+fn two_fights_join_pets_of_the_same_name_only_fox221_ac4() {
     let bench = Bench::new();
     let (mut rt, mut mirror) = bench.following_rowan(HATE);
     // 5 seconds, then 7. You 600, the warder 181 + 179, Jonn 211, Gobtik 143: 1314 together.
@@ -207,7 +207,7 @@ fn two_fights_join_pets_of_the_same_name_only_nh221_ac4() {
 }
 
 #[test]
-fn the_pets_of_someone_else_are_apart_too_nh221_ac5() {
+fn the_pets_of_someone_else_are_apart_too_fox221_ac5() {
     let bench = Bench::new();
     // 6 seconds. Mirel 309, her warder 197, Zebobab 187 + 130: 823 together.
     let mut rt = fighting(
@@ -261,7 +261,7 @@ fn widths(bench: &Bench, shown: &str) -> Vec<f32> {
 
 /// With the chat column on, the person column is at its narrowest default.
 #[test]
-fn names_fit_next_to_the_chat_nh221_ac1() {
+fn names_fit_next_to_the_chat_fox221_ac1() {
     let both = |shown: &str| {
         let bench = Bench::new();
         std::fs::write(bench.config.join("chat-engine.txt"), "url=http://127.0.0.1:9\nmodel=none\n").unwrap();

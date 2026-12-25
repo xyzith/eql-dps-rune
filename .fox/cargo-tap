@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
 """Turn `cargo test` output (stdin) into TAP (stdout).
 
-A test whose function name holds `nh<N>_ac<M>` (several allowed) gets the
-navihub tag `[NH-N ACM]` appended, since Rust names cannot hold brackets:
-`fn toggle_persists_nh42_ac1()` -> `toggle persists [NH-42 AC1]`.
+A test whose function name holds `fox<N>_ac<M>` (several allowed) gets the
+Quick Brown Fox tag `[FOX-N ACM]` appended, since Rust names cannot hold brackets:
+`fn toggle_persists_fox42_ac1()` -> `toggle persists [FOX-42 AC1]`.
 Exit code: 1 when a test failed or cargo printed no results, else 0.
 """
 import re
@@ -40,11 +40,11 @@ for line in lines:
 
 
 def label(target, name):
-    tags = re.findall(r"nh(\d+)_ac(\d+)", name)
-    short = re.sub(r"_?nh\d+_ac\d+", "", name)
+    tags = re.findall(r"fox(\d+)_ac(\d+)", name)
+    short = re.sub(r"_?fox\d+_ac\d+", "", name)
     out = f"{target} {short}".strip()
     if tags:
-        out += " " + " ".join(f"[NH-{n} AC{a}]" for n, a in tags)
+        out += " " + " ".join(f"[FOX-{n} AC{a}]" for n, a in tags)
     return out.replace("#", "\\#")
 
 

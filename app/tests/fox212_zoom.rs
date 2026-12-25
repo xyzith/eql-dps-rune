@@ -1,4 +1,4 @@
-//! NH-212: one size for everything in the window, set from the status bar and kept.
+//! FOX-212: one size for everything in the window, set from the status bar and kept.
 //!
 //! Units: with `Cx::zoom`, `rt.find`, `elements()` rects and pointer input are all in the view's own
 //! points, which get larger with the zoom. A label that grows from 12 to 13 pixels keeps the same
@@ -172,7 +172,7 @@ fn look(bench: &Bench) -> Value {
 }
 
 #[test]
-fn the_first_start_is_at_120_percent_nh212_ac1() {
+fn the_first_start_is_at_120_percent_fox212_ac1() {
     let bench = Bench::new();
     let mut rt = with_a_fight(&bench);
     // Pixels per em of a fight's name: the kit's own size, times 1.2.
@@ -189,7 +189,7 @@ fn the_first_start_is_at_120_percent_nh212_ac1() {
 }
 
 #[test]
-fn a_look_file_without_a_size_means_120_percent_nh212_ac1() {
+fn a_look_file_without_a_size_means_120_percent_fox212_ac1() {
     let bench = Bench::new();
     // As the version before this one wrote it.
     let old = r#"{"opacity":40,"columns":{"fights":{"on":true,"weight":18.0},"lists":{"on":true,"weight":24.0},"person":{"on":true,"weight":32.0},"chat":{"on":true,"weight":26.0}}}"#;
@@ -201,7 +201,7 @@ fn a_look_file_without_a_size_means_120_percent_nh212_ac1() {
 }
 
 #[test]
-fn one_press_on_larger_grows_all_text_alike_nh212_ac2() {
+fn one_press_on_larger_grows_all_text_alike_fox212_ac2() {
     let bench = Bench::new();
     let mut rt = with_a_fight(&bench);
     assert_size(&rt, 120);
@@ -243,7 +243,7 @@ fn hammered(words: &str, start: u32, other: &str) -> Vec<f32> {
 }
 
 #[test]
-fn presses_on_one_spot_of_larger_never_reset_the_size_nh212_ac2() {
+fn presses_on_one_spot_of_larger_never_reset_the_size_fox212_ac2() {
     for start in [120, 80] {
         let sizes = hammered(LARGER, start, SMALLER);
         assert!(sizes.windows(2).all(|two| two[1] >= two[0]), "from {start}%: {sizes:?}");
@@ -252,14 +252,14 @@ fn presses_on_one_spot_of_larger_never_reset_the_size_nh212_ac2() {
 }
 
 #[test]
-fn presses_on_one_spot_of_smaller_never_reset_the_size_nh212_ac2() {
+fn presses_on_one_spot_of_smaller_never_reset_the_size_fox212_ac2() {
     let sizes = hammered(SMALLER, 200, LARGER);
     assert!(sizes.windows(2).all(|two| two[1] <= two[0]), "from 200%: {sizes:?}");
     assert!(sizes[3] < sizes[2] && sizes[2] < sizes[1], "the first presses all count: {sizes:?}");
 }
 
 #[test]
-fn the_size_is_kept_when_the_app_is_opened_again_nh212_ac3() {
+fn the_size_is_kept_when_the_app_is_opened_again_fox212_ac3() {
     let bench = Bench::new();
     let mut rt = open(&bench);
     for (words, times, percent) in [(LARGER, 3, 150), (SMALLER, 6, 90)] {
@@ -274,7 +274,7 @@ fn the_size_is_kept_when_the_app_is_opened_again_nh212_ac3() {
 }
 
 #[test]
-fn a_press_on_the_percentage_goes_back_to_120_nh212_ac4() {
+fn a_press_on_the_percentage_goes_back_to_120_fox212_ac4() {
     let bench = Bench::new();
     let mut rt = with_a_fight(&bench);
     let before = text_widths(&rt);
@@ -316,17 +316,17 @@ fn stops_at(words: &str, other: &str, sizes: &[u32]) {
 }
 
 #[test]
-fn larger_stops_at_200_percent_nh212_ac5() {
+fn larger_stops_at_200_percent_fox212_ac5() {
     stops_at(LARGER, SMALLER, &[130, 140, 150, 160, 170, 180, 190, 200]);
 }
 
 #[test]
-fn smaller_stops_at_80_percent_nh212_ac5() {
+fn smaller_stops_at_80_percent_fox212_ac5() {
     stops_at(SMALLER, LARGER, &[110, 100, 90, 80]);
 }
 
 #[test]
-fn a_saved_size_out_of_range_becomes_the_nearest_end_nh212_ac5() {
+fn a_saved_size_out_of_range_becomes_the_nearest_end_fox212_ac5() {
     let bench = Bench::new();
     let mut rt = open(&bench);
     step(&mut rt, LARGER, 1);
@@ -361,7 +361,7 @@ fn columns(rt: &Rt) -> [[f32; 2]; 3] {
 }
 
 #[test]
-fn columns_keep_their_shares_and_fill_the_window_at_150_percent_nh212_ac6() {
+fn columns_keep_their_shares_and_fill_the_window_at_150_percent_fox212_ac6() {
     let bench = Bench::new();
     let mut rt = open(&bench);
     let shares = |rt: &Rt| {
@@ -392,7 +392,7 @@ fn columns_keep_their_shares_and_fill_the_window_at_150_percent_nh212_ac6() {
 }
 
 #[test]
-fn a_splitter_follows_the_pointer_at_150_percent_nh212_ac7() {
+fn a_splitter_follows_the_pointer_at_150_percent_fox212_ac7() {
     let bench = Bench::new();
     let mut rt = open(&bench);
     step(&mut rt, LARGER, 3);
@@ -424,7 +424,7 @@ fn a_splitter_follows_the_pointer_at_150_percent_nh212_ac7() {
 }
 
 #[test]
-fn the_window_opens_at_1320_by_864_nh212_ac8() {
+fn the_window_opens_at_1320_by_864_fox212_ac8() {
     let bench = Bench::new();
     let options = eql_dps::Options { config_dir: bench.config.clone(), log_dir: bench.logs.clone() };
     let app = eql_dps::app_with(options);
