@@ -107,6 +107,16 @@ pub fn bare(skin: ButtonSkin) -> ButtonSkin {
     faded(skin, 0.0).hover(Color::TRANSPARENT).pressed(Color::TRANSPARENT)
 }
 
+/// A toggle's button: a pale outline when on, only dim text when off.
+pub fn switched(skin: ButtonSkin, on: bool, k: &Kit) -> ButtonSkin {
+    let skin = skin.fill(Color::TRANSPARENT);
+    if on {
+        skin.ring(Some((1.0, k.c.text_base.alpha(0.6))))
+    } else {
+        skin.ink(k.c.text_muted)
+    }
+}
+
 /// The part of a column that scrolls.
 pub fn scroller(k: &Kit, key: &str, content: El) -> El {
     scroller_with(k, key, ScrollSpec::default(), content)
@@ -140,6 +150,15 @@ mod tests {
     fn clock_has_hours_without_padding() {
         assert_eq!(clock(83), "0:01:23");
         assert_eq!(clock(36_061), "10:01:01");
+    }
+
+    #[test]
+    fn a_toggle_is_outlined_only_when_on() {
+        let k = Kit::neutral(true);
+        let ghost = ButtonSkin::for_variant(&k, rune_kit::ButtonVariant::Ghost);
+        let (on, off) = (switched(ghost.clone(), true, &k), switched(ghost, false, &k));
+        assert!(on.ring.is_some() && off.ring.is_none());
+        assert_ne!(on.ink, off.ink);
     }
 
     #[test]

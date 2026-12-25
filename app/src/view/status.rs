@@ -1,7 +1,7 @@
 //! The bar at the top: where you are, which log is followed, and the window's own controls.
 
 use rune::{col, row, text, El, Tx};
-use rune_kit::{Button, ButtonVariant, Checkbox, ControlSize, Kit, Select, SelectOption, Slider};
+use rune_kit::{Button, ButtonVariant, ControlSize, Kit, Select, SelectOption, Slider};
 
 use super::parts::{self, clock, label, number, PAD};
 use crate::settings::{OPACITY_MAX, OPACITY_MIN, ZOOM_DEFAULT, ZOOM_MAX, ZOOM_MIN, ZOOM_STEP};
@@ -80,39 +80,32 @@ fn map_button(state: &State, k: &Kit) -> El {
 }
 
 fn controls(state: &State, k: &Kit, layer: &mut Vec<El>) -> El {
-    let toggles = state.look.columns.available().map(|column| {
-        Button::new(column.title())
-            .variant(ButtonVariant::Ghost)
-            .control_size(ControlSize::Regular)
-            .pressed(state.look.columns.is_on(column))
+    let columns = state.look.columns.available().map(|column| {
+        toggle(k, column.title(), state.look.columns.is_on(column))
             .help("顯示或隱藏欄位")
             .on_press(move |state: &mut State| state.toggle_column(column))
             .build(k)
             .key(format!("toggle-{}", column.id()))
     });
+    let on_top = toggle(k, "最上層", state.on_top.is_on())
+        .help("視窗保持在其他視窗上面")
+        .on_press(State::toggle_on_top)
+        .build(k)
+        .key("on-top");
+    let click_through = toggle(k, "穿透", state.click_through.is_on())
+        .disabled(!state.click_through.is_available())
+        .help("滑鼠穿透到遊戲，要關掉時按系統匣的圖示")
+        .on_press(State::toggle_click_through)
+        .build(k)
+        .key("click-through");
     row()
         .w_full()
         .flex_wrap()
         .gap(12.0)
         .center_y()
         .child(zoom(state, k))
-        .child(row().gap(4.0).children(toggles))
-        .child(
-            Checkbox::new(state.on_top.is_on())
-                .label("最上層")
-                .on_toggle(State::toggle_on_top)
-                .build(k)
-                .key("on-top"),
-        )
-        .child(
-            Button::new("穿透")
-                .control_size(ControlSize::Regular)
-                .disabled(!state.click_through.is_available())
-                .help("滑鼠穿透到遊戲，要關掉時按系統匣的圖示")
-                .on_press(State::toggle_click_through)
-                .build(k)
-                .key("click-through"),
-        )
+        .child(row().gap(4.0).children(columns))
+        .child(row().gap(4.0).child(on_top).child(click_through))
         .child(opacity(state, k))
         .child(row().grow(1.0))
         .child(log_select(state, k, layer))
@@ -123,6 +116,16 @@ fn controls(state: &State, k: &Kit, layer: &mut Vec<El>) -> El {
                 .build(k)
                 .key("open-log"),
         )
+}
+
+/// A button for something that is on or off. All of them look alike.
+fn toggle(k: &Kit, words: &str, on: bool) -> Button {
+    let k = k.clone();
+    Button::new(words)
+        .variant(ButtonVariant::Ghost)
+        .control_size(ControlSize::Regular)
+        .pressed(on)
+        .skin_with(move |skin| parts::switched(skin, on, &k))
 }
 
 /// The widths of the size controls in window points, room enough at 200%. They stay the same on
