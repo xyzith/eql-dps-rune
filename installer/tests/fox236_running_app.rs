@@ -6,51 +6,9 @@ mod common;
 
 use std::time::Duration;
 
-use common::{fakes, ps, wait_until, Lab, APP_LIFE, PS_LIMIT, REBUILD_LIMIT, START_LIMIT};
+use common::{fakes, ps, wait_until, HiddenPath, Lab, APP_LIFE, PS_LIMIT, REBUILD_LIMIT, START_LIMIT};
 
 const ENDED: &str = "行程已結束";
-
-/// Sets who may open the process.
-fn set_access(pid: u32, sddl: &str) {
-    // `~` stands for the double quote that `ps` cannot take.
-    ps(&format!(
-        "$code = '[DllImport(~kernel32.dll~, SetLastError = true)] public static extern IntPtr OpenProcess(uint access, bool inherit, uint pid); \
-         [DllImport(~kernel32.dll~)] public static extern bool CloseHandle(IntPtr handle); \
-         [DllImport(~advapi32.dll~, SetLastError = true)] public static extern bool SetKernelObjectSecurity(IntPtr handle, uint info, byte[] sd);'; \
-         $win = Add-Type -Namespace Fox236 -Name Win -PassThru -MemberDefinition $code.Replace('~', [string][char]34); \
-         $sd = New-Object Security.AccessControl.RawSecurityDescriptor '{sddl}'; \
-         $bytes = New-Object byte[] $sd.BinaryLength; $sd.GetBinaryForm($bytes, 0); \
-         $handle = $win::OpenProcess(0x40000, $false, {pid}); \
-         if ($handle -eq [IntPtr]::Zero) {{ throw 'OpenProcess failed' }}; \
-         $ok = $win::SetKernelObjectSecurity($handle, 4, $bytes); $null = $win::CloseHandle($handle); \
-         if (-not $ok) {{ throw 'SetKernelObjectSecurity failed' }}"
-    ));
-}
-
-/// While it lives, Windows lists the process but does not give the path of its exe.
-struct HiddenPath(u32);
-
-impl HiddenPath {
-    fn new(pid: u32) -> HiddenPath {
-        let hidden = HiddenPath(pid);
-        // No PROCESS_QUERY_INFORMATION, PROCESS_QUERY_LIMITED_INFORMATION or PROCESS_VM_READ.
-        set_access(pid, "D:(D;;0x1410;;;WD)(A;;GA;;;WD)");
-        let seen = ps(&format!("$p = Get-Process -Id {pid}; $p.ProcessName + '|' + $p.Path"));
-        assert_eq!(seen, "eql-dps|", "the path can still be read");
-        hidden
-    }
-
-    fn show(&self) {
-        set_access(self.0, "D:(A;;GA;;;WD)");
-    }
-}
-
-impl Drop for HiddenPath {
-    fn drop(&mut self) {
-        // The lab finds what to close by its path. A failure here must not stop its cleanup.
-        let _ = std::panic::catch_unwind(|| self.show());
-    }
-}
 
 /// A lab with the fake app running from the install folder. Gives its pid.
 fn lab_with_running_app() -> (Lab, u32) {

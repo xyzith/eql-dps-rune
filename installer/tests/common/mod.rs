@@ -3,12 +3,12 @@
 //! Safety: the owner's real EQL DPS is installed on the same Windows. Each `Lab` has its own
 //! product name and bundle id, refuses to run anything without them, and cleans up only them.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::fs::{self, File};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::sync::atomic::{AtomicU32, Ordering};
-use std::sync::OnceLock;
+use std::sync::{Mutex, OnceLock};
 use std::time::{Duration, Instant};
 
 use serde_json::{json, Value};
@@ -146,6 +146,51 @@ pub fn processes_in(dir: &Path) -> Vec<(u32, String)> {
         .map(|line| line.split_once('|').expect("pid|path"))
         .map(|(pid, path)| (pid.parse().unwrap(), path.to_string()))
         .collect()
+}
+
+/// Sets who may open the process.
+#[allow(dead_code)]
+fn set_access(pid: u32, sddl: &str) {
+    // `~` stands for the double quote that `ps` cannot take.
+    ps(&format!(
+        "$code = '[DllImport(~kernel32.dll~, SetLastError = true)] public static extern IntPtr OpenProcess(uint access, bool inherit, uint pid); \
+         [DllImport(~kernel32.dll~)] public static extern bool CloseHandle(IntPtr handle); \
+         [DllImport(~advapi32.dll~, SetLastError = true)] public static extern bool SetKernelObjectSecurity(IntPtr handle, uint info, byte[] sd);'; \
+         $win = Add-Type -Namespace Fox236 -Name Win -PassThru -MemberDefinition $code.Replace('~', [string][char]34); \
+         $sd = New-Object Security.AccessControl.RawSecurityDescriptor '{sddl}'; \
+         $bytes = New-Object byte[] $sd.BinaryLength; $sd.GetBinaryForm($bytes, 0); \
+         $handle = $win::OpenProcess(0x40000, $false, {pid}); \
+         if ($handle -eq [IntPtr]::Zero) {{ throw 'OpenProcess failed' }}; \
+         $ok = $win::SetKernelObjectSecurity($handle, 4, $bytes); $null = $win::CloseHandle($handle); \
+         if (-not $ok) {{ throw 'SetKernelObjectSecurity failed' }}"
+    ));
+}
+
+/// While it lives, Windows lists the process but does not give the path of its exe.
+#[allow(dead_code)]
+pub struct HiddenPath(u32);
+
+#[allow(dead_code)]
+impl HiddenPath {
+    pub fn new(pid: u32) -> HiddenPath {
+        let hidden = HiddenPath(pid);
+        // No PROCESS_QUERY_INFORMATION, PROCESS_QUERY_LIMITED_INFORMATION or PROCESS_VM_READ.
+        set_access(pid, "D:(D;;0x1410;;;WD)(A;;GA;;;WD)");
+        let seen = ps(&format!("$p = Get-Process -Id {pid}; $p.ProcessName + '|' + $p.Path"));
+        assert_eq!(seen, "eql-dps|", "the path can still be read");
+        hidden
+    }
+
+    pub fn show(&self) {
+        set_access(self.0, "D:(A;;GA;;;WD)");
+    }
+}
+
+impl Drop for HiddenPath {
+    fn drop(&mut self) {
+        // The lab finds what to close by its path. A failure here must not stop its cleanup.
+        let _ = std::panic::catch_unwind(|| self.show());
+    }
 }
 
 /// The values of a registry key, or `None` when there is no key.
@@ -341,6 +386,8 @@ pub struct Lab {
     name: String,
     id: String,
     root: PathBuf,
+    /// Every pid the app was seen to run as.
+    pids: Mutex<BTreeSet<u32>>,
 }
 
 impl Lab {
@@ -357,6 +404,7 @@ impl Lab {
             name: format!("{NAME_PREFIX}{tag}"),
             id: format!("{ID_PREFIX}{tag}"),
             root: temp().join(format!("{ROOT_PREFIX}{tag}")),
+            pids: Mutex::default(),
         };
         // All of it: the installer may take files from anywhere in the repo.
         copy_sources(&lab.root);
@@ -664,15 +712,35 @@ impl Lab {
             pid.is_some() || ended
         });
         let pid = pid.unwrap_or_else(|| panic!("the app did not start: {:?}", watcher.join())) as u32;
+        self.remember_pid(pid);
         wait_until("the app to start", START_LIMIT, || self.check_app_running(pid).is_ok());
         pid
+    }
+
+    /// The cleanup also closes the app by this pid, in case Windows does not give its path then.
+    pub fn remember_pid(&self, pid: u32) {
+        self.pids.lock().unwrap().insert(pid);
+    }
+
+    /// Another lab with the same identity: dropping it cleans up the same things once more.
+    #[allow(dead_code)]
+    pub fn same_identity(&self) -> Lab {
+        Lab { name: self.name.clone(), id: self.id.clone(), root: self.root.clone(), pids: Mutex::default() }
+    }
+
+    /// Every folder of this identity on Windows.
+    pub fn dirs(&self) -> [PathBuf; 4] {
+        [self.root.clone(), self.install_dir(), self.settings_dir(), self.data_dir()]
     }
 
     /// Pids of the app running from the install folder.
     pub fn app_pids(&self) -> Vec<u32> {
         let exe = win(&self.install_dir().join("eql-dps.exe"));
         let all = processes_in(&self.install_dir());
-        all.into_iter().filter(|(_, path)| path.eq_ignore_ascii_case(&exe)).map(|(pid, _)| pid).collect()
+        let pids: Vec<u32> =
+            all.into_iter().filter(|(_, path)| path.eq_ignore_ascii_case(&exe)).map(|(pid, _)| pid).collect();
+        self.pids.lock().unwrap().extend(&pids);
+        pids
     }
 
     /// Whether the app started as `pid` still runs, and no other from the install folder.
@@ -770,18 +838,26 @@ impl Lab {
     /// Gives what is left.
     fn clean(&self) -> Result<(), String> {
         assert!(self.name.len() > NAME_PREFIX.len() && self.id.len() > ID_PREFIX.len());
-        let dirs = [self.root.clone(), self.install_dir(), self.settings_dir(), self.data_dir()];
+        let dirs = self.dirs();
         let keys = [format!(r"{UNINSTALL}\{}", self.name), format!(r"{TAURI}\{}", self.name)];
+        let pids: Vec<_> = self.pids.lock().unwrap().iter().map(u32::to_string).collect();
         // By exe path; a script that hangs is found by the test root in its command line.
+        // Then by pid, for an app whose path Windows does not give. The pid may have gone to another
+        // program, even the real app, so one with another name or a path elsewhere is left alone.
+        // `Kill`, because `Stop-Process` is denied when the process may not be queried.
         let script = format!(
             "$r = {} + '\\'; $i = {} + '\\'; \
              Get-CimInstance Win32_Process | Where-Object {{ $_.ProcessId -ne $PID -and ( \
                ($_.ExecutablePath -and ($_.ExecutablePath.StartsWith($r, 'OrdinalIgnoreCase') -or $_.ExecutablePath.StartsWith($i, 'OrdinalIgnoreCase'))) \
                -or ($_.CommandLine -and $_.CommandLine.Contains($r))) }} \
              | ForEach-Object {{ Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }}; \
+             foreach ($n in @({})) {{ $p = Get-Process -Id $n -ErrorAction SilentlyContinue; \
+               if ($p.ProcessName -eq 'eql-dps' -and (-not $p.Path -or $p.Path.StartsWith($r, 'OrdinalIgnoreCase') -or $p.Path.StartsWith($i, 'OrdinalIgnoreCase'))) \
+               {{ try {{ $p.Kill() }} catch {{ }} }} }}; \
              foreach ($k in {}, {}) {{ if (Test-Path -LiteralPath $k) {{ Remove-Item -LiteralPath $k -Recurse -Force }} }}; exit 0",
             q(&win(&dirs[0])),
             q(&win(&dirs[1])),
+            pids.join(","),
             q(&keys[0]),
             q(&keys[1]),
         );
