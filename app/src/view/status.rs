@@ -98,6 +98,11 @@ fn controls(state: &State, k: &Kit, layer: &mut Vec<El>) -> El {
         .on_press(State::toggle_click_through)
         .build(k)
         .key("click-through");
+    let clear_log = toggle(k, "自動清 log", state.clear_log)
+        .help("log 超過 50 MB 就整個清空，舊紀錄救不回來")
+        .on_press(State::toggle_clear_log)
+        .build(k)
+        .key("clear-log");
     row()
         .w_full()
         .flex_wrap()
@@ -108,6 +113,7 @@ fn controls(state: &State, k: &Kit, layer: &mut Vec<El>) -> El {
         .child(row().gap(4.0).child(on_top).child(click_through))
         .child(opacity(state, k))
         .child(row().grow(1.0))
+        .child(clear_log)
         .child(log_select(state, k, layer))
         .child(
             Button::new("選 log")

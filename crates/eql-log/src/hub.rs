@@ -39,6 +39,7 @@ pub struct Hub {
     follow: Follow,
     last_growth_ms: Option<u64>,
     anchor: bool,
+    auto_clear: bool,
 }
 
 impl Default for Hub {
@@ -49,7 +50,15 @@ impl Default for Hub {
 
 impl Hub {
     pub fn empty() -> Self {
-        Self { tail: None, log_path: String::new(), follow: Follow::Missing, last_growth_ms: None, anchor: false }
+        Self { tail: None, log_path: String::new(), follow: Follow::Missing, last_growth_ms: None, anchor: false, auto_clear: false }
+    }
+
+    /// Whether a log past `CLEAR_BYTES` is emptied. Off unless the user asks for it; kept for later logs.
+    pub fn set_auto_clear(&mut self, on: bool) {
+        self.auto_clear = on;
+        if let Some(tail) = &mut self.tail {
+            tail.set_auto_clear(on);
+        }
     }
 
     pub fn log_path(&self) -> &str {
@@ -73,6 +82,7 @@ impl Hub {
             return Ok(());
         }
         let mut tail = Tail::open(path.clone());
+        tail.set_auto_clear(self.auto_clear);
         let window = tail.scan_window()?;
         for plugin in plugins.iter_mut() {
             plugin.open(&path, &window);
@@ -170,6 +180,28 @@ mod tests {
         assert_eq!(hub.follow(), Follow::Stopped);
         assert_eq!(hub.follow().label(), "已停下");
         let _ = std::fs::remove_file(&path);
+    }
+
+    #[test]
+    fn a_big_log_is_emptied_only_when_asked_also_the_next_one() {
+        let big = |name: &str| {
+            let path = std::env::temp_dir().join(format!("eql-log-hub-{name}-{}", std::process::id()));
+            std::fs::File::create(&path).unwrap().set_len(crate::tail::CLEAR_BYTES + 1).unwrap();
+            path
+        };
+        let len = |path: &Path| std::fs::metadata(path).unwrap().len();
+        let (first, second) = (big("big-1"), big("big-2"));
+        let mut hub = Hub::empty();
+        hub.open_path(first.clone(), &mut []).unwrap();
+        hub.poll(0, &mut []);
+        assert_eq!(len(&first), crate::tail::CLEAR_BYTES + 1);
+        hub.set_auto_clear(true);
+        hub.poll(1000, &mut []);
+        assert_eq!(len(&first), 0);
+        hub.open_path(second.clone(), &mut []).unwrap();
+        hub.poll(2000, &mut []);
+        assert_eq!(len(&second), 0);
+        let _ = (std::fs::remove_file(&first), std::fs::remove_file(&second));
     }
 
     #[test]

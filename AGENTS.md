@@ -4,6 +4,8 @@ EverQuest Legends 的傷害統計（Rune 視窗 + Rust 核心）。只出 Window
 
 戰鬥怎麼算，以程式和 `crates/eql-core` 的測試為準。核心 crates 搬自 eql-dps（1276eb3），`crates/eql-core/tests/fox187_same_result_as_eql_dps.rs` 釘住它當時的結果。
 
+`cargo run` 開視窗，`cargo test --workspace` 跑測試，在 Windows 上跑 `rebuild.ps1` 會重編、安裝並重開。
+
 ## 結構
 
 一個 Cargo workspace：
@@ -29,6 +31,7 @@ EverQuest Legends 的傷害統計（Rune 視窗 + Rust 核心）。只出 Window
 
 - `log-path.txt`：正在看的 log。
 - `always-on-top.txt`：最上層，`1` 或 `0`。
+- `clear-log.txt`：log 超過 50 MB 時要不要清空，`1` 才清；沒有這個檔就不清。
 - `look.json`：只放外觀，也就是背景不透明度、整個畫面的大小（`zoom`，80 到 200，預設 120）、欄寬、欄位開關，以及個人欄展開了哪些傷害類別（`open_categories`，存類別名稱，例如 `近戰`；寵物的另外算，不分哪一隻都存成 `寵物 近戰`；預設全部收合）。
 - `chat-engine.txt`：使用者自己寫的翻譯伺服器設定，app 只讀不寫。格式見 `plugins/eql-chat/src/engine.rs`。
 
@@ -42,7 +45,8 @@ EverQuest Legends 的傷害統計（Rune 視窗 + Rust 核心）。只出 Window
 - 不把聊天送到這台電腦以外的地方，也不接雲端翻譯 API。唯一的對外連線是 `plugins/eql-chat/src/model.rs` 從 `https://huggingface.co/` 下載寫死的模型檔（網址釘在 commit，核對大小和 sha256），不要加別的。
 - `fight.rs`、`parse.rs`、`scan.rs`，以及 eql-log 的 `time.rs`、`hub.rs`、`tail.rs`，不用 `SystemTime` 或 `Instant`，時間一律取行首。
 - 一次只跟一個角色 log（`eqlog_<角色>_<伺服器>.txt`），不合併多個來源：`Hub` 只有一個 `Tail`，`is_you` 也只認一個角色。
-- 不改 `eql_log::tail::SCAN_BYTES`（8MB）和 `CLEAR_BYTES`（50MB）。
+- 不改 `eql_log::tail::SCAN_BYTES`（8MB）和 `CLEAR_BYTES`（50MB）。清空 log 預設關閉，只有使用者自己打開才清。
+- 不從召喚法術猜寵物是誰的：寵物對主人說話、回答 `/pet leader`、名字帶主人（`Mirel`s warder`），或自己施放的魅惑生效，才算主人的；其他名字各算各的。
 
 - 視窗要同時是無邊框和透明，而且不要用 `App::titlebar`，也不要設 `undecorated_shadow`：這樣 Windows 才不會畫邊框、陰影和圓角。
 - 結束 app 用 `tx.close_window()`，不用 `quit()`：`quit()` 不跑 `on_close`，llama-server 會留著。
@@ -76,7 +80,7 @@ Windows 的 socket 是 named pipe：`\\.\pipe\eql-dps`。只要看畫面長怎�
 
 ## 安裝檔（Windows）
 
-在 Windows 上跑根目錄的 `rebuild.ps1`：下載並核對 llama.cpp 和 NSIS、release 編譯、安裝、重開。`-BuildOnly` 只編出 `target\installer\*-setup.exe`；`-Chat on|off|keep` 改聊天翻譯的選擇，預設沿用。
+在 Windows 上跑根目錄的 `rebuild.ps1`：下載並核對 llama.cpp 和 NSIS、release 編譯、安裝、重開。編譯時靜態連結 C runtime，並把這台電腦的路徑從 exe 裡換掉。`-BuildOnly` 只編出 `target\installer\*-setup.exe`；`-Chat on|off|keep` 改聊天翻譯的選擇，預設沿用。
 
 - `installer/bundle.json`：產品名稱、設定目錄的 id，以及兩個下載檔的網址和 sha256（換版本時一起改）。id 要和 `app/src/settings.rs` 的 `FOLDER` 一樣（有測試核對）。`rebuild.ps1` 和 `eql-dps.nsi` 不要寫死名稱和 id，測試靠它換成假的產品。
 - `installer/eql-dps.nsi`：和舊的 Tauri 版用同一個名稱、資料夾和解除安裝登錄機碼，所以直接裝在它上面。上次有沒有選聊天翻譯，看安裝目錄有沒有 `llama\llama-server.exe`。安裝和更新都不刪設定與模型，只有解除安裝勾了「刪除 app 資料」（安靜模式用 `/DATA=1`）才刪。解除安裝先刪 exe 和 llama，重試約 10 秒仍刪不掉就中止（結束碼 2），留著 `uninstall.exe`、登錄機碼和 app 資料，可以再跑一次。

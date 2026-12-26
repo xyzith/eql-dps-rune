@@ -1,5 +1,6 @@
+use std::net::{Ipv4Addr, SocketAddr, TcpListener, TcpStream};
 use std::path::{Path, PathBuf};
-use std::process::{Child, Command, Stdio};
+use std::process::{Child, Command, ExitStatus, Stdio};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Mutex;
 use std::time::Duration;
@@ -14,8 +15,8 @@ use crate::translate::Engine;
 /// ```text
 /// server=C:\llama\llama-server.exe      # EQL DPS starts this llama-server
 /// gguf=C:\llama\Qwen2.5-7B-Instruct-Q4_K_M.gguf
-/// port=8765
-/// gpu_layers=99
+/// port=8765                             # optional
+/// gpu_layers=20                         # optional: llama-server fits them to the free VRAM
 /// ```
 ///
 /// or `url=http://127.0.0.1:11434` plus `model=...` for a server that is already running.
@@ -25,19 +26,54 @@ pub const CONFIG_FILE: &str = "chat-engine.txt";
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Config {
     /// Start `server` with `gguf` on `port`, and stop it when the app exits.
-    Spawn { server: PathBuf, gguf: PathBuf, port: u16, gpu_layers: u32 },
+    Spawn { server: PathBuf, gguf: PathBuf, port: u16, gpu_layers: Option<u32> },
     /// Talk to a server someone else runs.
     Remote { url: String, model: String },
 }
 
 pub const DEFAULT_PORT: u16 = 8765;
 
+/// The whole host has to match: `http://localhost.example.com` and `http://localhost@example.com`
+/// start like this machine but are not it.
+fn on_this_machine(url: &str) -> bool {
+    let Some(rest) = url.strip_prefix("http://") else {
+        return false;
+    };
+    let authority = rest.split(['/', '\\', '?', '#']).next().unwrap_or("");
+    let host = match authority.split_once(':') {
+        Some((host, port)) if port.parse::<u16>().is_ok() => host,
+        Some(_) => return false,
+        None => authority,
+    };
+    host == "127.0.0.1" || host.eq_ignore_ascii_case("localhost")
+}
+
+/// `DEFAULT_PORT`, or any free one while another program has it.
+pub fn free_port() -> u16 {
+    let bind = |port| TcpListener::bind((Ipv4Addr::LOCALHOST, port)).and_then(|listener| listener.local_addr());
+    let default = SocketAddr::from((Ipv4Addr::LOCALHOST, DEFAULT_PORT));
+    // Windows also lets this bind while another program listens on every address, so ask first.
+    let taken = TcpStream::connect_timeout(&default, Duration::from_millis(300)).is_ok();
+    let port = if taken { bind(0) } else { bind(DEFAULT_PORT).or_else(|_| bind(0)) };
+    port.map_or(DEFAULT_PORT, |addr| addr.port())
+}
+
+/// Windows ends a program with this when a DLL it needs is not there (STATUS_DLL_NOT_FOUND).
+const DLL_NOT_FOUND: i32 = 0xC000_0135_u32 as i32;
+
+fn why_it_ended(status: ExitStatus) -> String {
+    if status.code() == Some(DLL_NOT_FOUND) {
+        return "llama-server 缺少 DLL，請安裝 Microsoft Visual C++ Redistributable（x64），並更新顯卡驅動".into();
+    }
+    format!("llama-server 結束了（{status}），檢查 gguf 路徑和顯卡驅動")
+}
+
 impl Config {
     pub fn parse(text: &str) -> Result<Config, String> {
         let mut server = None;
         let mut gguf = None;
         let mut port = DEFAULT_PORT;
-        let mut gpu_layers = 99;
+        let mut gpu_layers = None;
         let mut url = None;
         let mut model = String::new();
         for raw in text.lines() {
@@ -53,14 +89,16 @@ impl Config {
                 "server" => server = Some(PathBuf::from(value)),
                 "gguf" => gguf = Some(PathBuf::from(value)),
                 "port" => port = value.parse().map_err(|_| format!("port 不是數字：{value}"))?,
-                "gpu_layers" => gpu_layers = value.parse().map_err(|_| format!("gpu_layers 不是數字：{value}"))?,
+                "gpu_layers" => {
+                    gpu_layers = Some(value.parse().map_err(|_| format!("gpu_layers 不是數字：{value}"))?);
+                }
                 "url" => url = Some(value.trim_end_matches('/').to_string()),
                 "model" => model = value.to_string(),
                 other => return Err(format!("不認得的設定：{other}")),
             }
         }
         if let Some(url) = url {
-            if !url.starts_with("http://127.0.0.1") && !url.starts_with("http://localhost") {
+            if !on_this_machine(&url) {
                 return Err("url 只能是這台電腦（127.0.0.1 或 localhost）".into());
             }
             return Ok(Config::Remote { url, model });
@@ -82,20 +120,22 @@ impl Config {
         let Config::Spawn { gguf, port, gpu_layers, .. } = self else {
             return None;
         };
-        Some(vec![
+        let mut args: Vec<String> = vec![
             "-m".into(),
             gguf.display().to_string(),
             "--host".into(),
             "127.0.0.1".into(),
             "--port".into(),
             port.to_string(),
-            "-ngl".into(),
-            gpu_layers.to_string(),
             "-c".into(),
             "2048".into(),
             "--parallel".into(),
             "1".into(),
-        ])
+        ];
+        if let Some(layers) = gpu_layers {
+            args.extend(["-ngl".into(), layers.to_string()]);
+        }
+        Some(args)
     }
 
     /// One short label for the window.
@@ -264,7 +304,7 @@ impl Local {
                 };
                 if let Ok(Some(status)) = running.try_wait() {
                     *child = None;
-                    return Err(format!("llama-server 結束了（{status}），檢查 gguf 路徑和顯卡驅動"));
+                    return Err(why_it_ended(status));
                 }
             }
             if self.healthy() {
@@ -324,7 +364,6 @@ impl Drop for Local {
 mod tests {
     use super::*;
     use std::io::{BufRead, BufReader, Read, Write};
-    use std::net::TcpListener;
 
     #[test]
     fn spawn_config_and_its_arguments() {
@@ -336,7 +375,9 @@ mod tests {
         assert_eq!(config.label(), "Qwen2.5-1.5B-Instruct-Q4_K_M");
         let args = config.spawn_args().unwrap();
         assert!(args.windows(2).any(|pair| pair == ["--host", "127.0.0.1"]));
-        assert!(args.windows(2).any(|pair| pair == ["-ngl", "99"]));
+        assert!(!args.contains(&"-ngl".to_string()), "llama-server picks the layers itself");
+        let set = Config::parse("server=s\ngguf=g\ngpu_layers=20\n").unwrap().spawn_args().unwrap();
+        assert!(set.windows(2).any(|pair| pair == ["-ngl", "20"]));
         assert!(args.windows(2).any(|pair| pair == ["--port", "9000"]));
     }
 
@@ -345,7 +386,17 @@ mod tests {
         let config = Config::parse("url=http://127.0.0.1:11434/\nmodel=qwen2.5:1.5b").unwrap();
         assert_eq!(config, Config::Remote { url: "http://127.0.0.1:11434".into(), model: "qwen2.5:1.5b".into() });
         assert!(config.spawn_args().is_none());
-        assert!(Config::parse("url=https://api.example.com").is_err());
+        assert!(Config::parse("url=http://LOCALHOST:1/v1").is_ok());
+        for elsewhere in [
+            "https://api.example.com",
+            "http://127.0.0.1.example.com",
+            "http://localhost.example.com:80",
+            "http://localhost@example.com",
+            "http://localhost:80@example.com",
+            "http://",
+        ] {
+            assert!(Config::parse(&format!("url={elsewhere}")).is_err(), "{elsewhere}");
+        }
         assert!(Config::parse("server=x.exe").is_err());
         assert!(Config::parse("colour=blue").is_err());
         assert!(Config::parse("# only comments\n# url=http://127.0.0.1:1").is_err());
@@ -360,7 +411,7 @@ mod tests {
             server: PathBuf::from("llama/llama-server.exe"),
             gguf: PathBuf::from("models/m.gguf"),
             port: DEFAULT_PORT,
-            gpu_layers: 99,
+            gpu_layers: None,
         };
         assert!(!enabled(&dir, None));
         assert!(read_config(&dir, None).unwrap_err().contains("沒有安裝"));
@@ -444,7 +495,7 @@ mod tests {
             server: PathBuf::from("/bin/false"),
             gguf: PathBuf::from("none.gguf"),
             port,
-            gpu_layers: 0,
+            gpu_layers: None,
         });
         let err = engine.ensure_ready().unwrap_err();
         assert!(err.contains("結束了"), "{err}");
@@ -453,7 +504,7 @@ mod tests {
             server: PathBuf::from("/no/such/llama-server"),
             gguf: PathBuf::from("none.gguf"),
             port,
-            gpu_layers: 0,
+            gpu_layers: None,
         });
         assert!(missing.ensure_ready().unwrap_err().contains("開不了"));
         missing.stop();

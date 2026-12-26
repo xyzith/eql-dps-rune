@@ -42,7 +42,6 @@ impl LogPlugin for Dps {
             self.set_character(&name);
         }
         let notes = scan_notes(window);
-        // Group first, so a synthesized summon heal can see who is already in the group.
         for line in notes.group {
             self.session.push_line(&line);
         }
@@ -96,6 +95,11 @@ impl Meter {
 
     pub fn note_master(&mut self, pet: &str) {
         self.dps.note_master(pet);
+    }
+
+    /// See `Hub::set_auto_clear`.
+    pub fn set_auto_clear(&mut self, on: bool) {
+        self.hub.set_auto_clear(on);
     }
 
     pub fn open_tail(&mut self, tail: Tail) {
@@ -412,7 +416,7 @@ mod tests {
     }
 
     #[test]
-    fn startup_scan_folds_a_summoned_pet_without_the_old_hit() {
+    fn startup_scan_leaves_a_summoned_pet_alone_until_it_speaks() {
         let path = std::env::temp_dir().join(format!("eqlog_Rowan_summon-{}.txt", std::process::id()));
         let _ = std::fs::remove_file(&path);
         std::fs::write(
@@ -427,8 +431,12 @@ mod tests {
         use std::io::Write;
         let mut file = std::fs::OpenOptions::new().append(true).open(&path).unwrap();
         writeln!(file, "[Mon Oct 26 00:00:21 2026] Xarantik hits a bat for 15 points of damage.").unwrap();
-        drop(file);
         meter.poll(1000);
+        assert!(meter.ui(&[], None).fights.is_empty());
+        writeln!(file, "[Mon Oct 26 00:00:22 2026] Xarantik told you, 'Attacking a bat Master.'").unwrap();
+        writeln!(file, "[Mon Oct 26 00:00:23 2026] Xarantik hits a bat for 15 points of damage.").unwrap();
+        drop(file);
+        meter.poll(2000);
         let snap = meter.ui(&[], None);
         assert_eq!(snap.character, "Rowan");
         assert_eq!(snap.fights.len(), 1);

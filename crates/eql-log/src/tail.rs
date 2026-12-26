@@ -25,8 +25,18 @@ pub struct PollOutcome {
 }
 
 impl Tail {
+    /// Never empties the file unless `set_auto_clear` turns that on: the log is the player's own record.
     pub fn open(path: PathBuf) -> Self {
-        Self::with_limits(path, CLEAR_BYTES, SCAN_BYTES)
+        let mut tail = Self::with_limits(path, CLEAR_BYTES, SCAN_BYTES);
+        tail.set_auto_clear(false);
+        tail
+    }
+
+    /// Whether `poll` empties the file once it is past the limit.
+    pub fn set_auto_clear(&mut self, on: bool) {
+        self.auto_clear_enabled = on;
+        self.auto_clear_stopped = false;
+        self.armed_runaway = false;
     }
 
     pub fn with_limits(path: PathBuf, clear_at: u64, scan_bytes: u64) -> Self {
@@ -285,15 +295,19 @@ mod tests {
     }
 
     #[test]
-    fn default_tail_truncates_past_fifty_mebibytes() {
+    fn past_fifty_mebibytes_only_a_tail_told_to_clear_truncates() {
         let path = temp_path("fifty");
         let _ = std::fs::remove_file(&path);
         let mut file = std::fs::File::create(&path).unwrap();
         writeln!(file, "[Mon Oct 26 00:00:00 2026] Brakka hits a bat for 1 points of damage.").unwrap();
         file.write_all(&vec![0u8; CLEAR_BYTES as usize + 1]).unwrap();
+        let len = std::fs::metadata(&path).unwrap().len();
         let mut tail = Tail::open(path.clone());
         let polled = tail.poll().unwrap();
         assert_eq!(polled.lines.len(), 1);
+        assert_eq!(std::fs::metadata(&path).unwrap().len(), len);
+        tail.set_auto_clear(true);
+        tail.poll().unwrap();
         assert_eq!(std::fs::metadata(&path).unwrap().len(), 0);
         let _ = std::fs::remove_file(&path);
     }

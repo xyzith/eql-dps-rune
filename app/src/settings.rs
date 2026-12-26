@@ -12,6 +12,7 @@ use crate::columns::{Col, Columns, MIN_WIDTH};
 const FOLDER: &str = "dev.eql.dps";
 const LOG_PATH: &str = "log-path.txt";
 const ON_TOP: &str = "always-on-top.txt";
+const CLEAR_LOG: &str = "clear-log.txt";
 const LOOK: &str = "look.json";
 /// Under the local (not roaming) app data folder: the translation model is several GB.
 const MODELS: &str = "models";
@@ -131,6 +132,15 @@ impl Settings {
         self.write(ON_TOP, if on { "1" } else { "0" });
     }
 
+    /// Whether a log past 50 MB is emptied. Only an explicit `1` turns it on: what it deletes is gone.
+    pub fn clear_log(&self) -> bool {
+        self.read(CLEAR_LOG).is_some_and(|text| text.trim() == "1")
+    }
+
+    pub fn save_clear_log(&self, on: bool) {
+        self.write(CLEAR_LOG, if on { "1" } else { "0" });
+    }
+
     /// `has_chat`: whether this window has a chat column.
     pub fn look(&self, has_chat: bool) -> Look {
         let mut look: Look = self.read(LOOK).and_then(|text| serde_json::from_str(&text).ok()).unwrap_or_default();
@@ -190,6 +200,9 @@ mod tests {
         assert_eq!(settings.look(false), Look::default());
         settings.save_on_top(false);
         assert!(!settings.on_top());
+        assert!(!settings.clear_log());
+        settings.save_clear_log(true);
+        assert!(settings.clear_log());
         settings.save_log_path(Path::new("/logs/eqlog_Rowan_freeport.txt"));
         assert_eq!(settings.log_path(), Some(PathBuf::from("/logs/eqlog_Rowan_freeport.txt")));
         let _ = fs::remove_dir_all(&settings.dir);

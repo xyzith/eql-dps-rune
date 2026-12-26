@@ -11,7 +11,7 @@ use std::time::Duration;
 
 use sha2::{Digest, Sha256};
 
-use crate::engine::{Config, DEFAULT_PORT};
+use crate::engine::{free_port, Config};
 
 /// A model file pinned by commit, size and hash.
 #[derive(Clone, Debug)]
@@ -48,8 +48,8 @@ pub fn bundled(exe_dir: &Path, models_dir: &Path) -> Option<Config> {
     server.is_file().then(|| Config::Spawn {
         server,
         gguf: models_dir.join(QWEN.file),
-        port: DEFAULT_PORT,
-        gpu_layers: 99,
+        port: free_port(),
+        gpu_layers: None,
     })
 }
 
@@ -64,6 +64,20 @@ pub fn progress_text(done: u64, total: u64) -> String {
     format!("下載翻譯模型 {:.2} / {:.2} GB", done as f64 / GB, total as f64 / GB)
 }
 
+/// Why there is no model.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct DownloadError {
+    pub text: String,
+    /// Everything came down but it is not the pinned file. Trying again fetches several GB for the same answer.
+    pub corrupt: bool,
+}
+
+impl From<String> for DownloadError {
+    fn from(text: String) -> Self {
+        Self { text, corrupt: false }
+    }
+}
+
 /// Makes sure `dir/model.file` is there, downloading it if needed.
 /// A `.part` file is resumed with a Range request. The hash is checked before the rename,
 /// so a finished file is trusted by its size alone on later runs.
@@ -73,13 +87,13 @@ pub fn download(
     dir: &Path,
     progress: &mut dyn FnMut(u64, u64),
     stop: &AtomicBool,
-) -> Result<PathBuf, String> {
+) -> Result<PathBuf, DownloadError> {
     let target = dir.join(model.file);
     if std::fs::metadata(&target).map(|meta| meta.len() == model.size).unwrap_or(false) {
         return Ok(target);
     }
     if !allowed(model.url) {
-        return Err(format!("不准從這裡下載：{}", model.url));
+        return Err(format!("不准從這裡下載：{}", model.url).into());
     }
     std::fs::create_dir_all(dir).map_err(|err| format!("建不了 {}：{err}", dir.display()))?;
     let part = dir.join(format!("{}.part", model.file));
@@ -101,7 +115,7 @@ pub fn download(
                 have = 0;
                 File::create(&part)
             }
-            code => return Err(format!("下載失敗：伺服器回 {code}")),
+            code => return Err(format!("下載失敗：伺服器回 {code}").into()),
         }
         .map_err(|err| format!("寫不了 {}：{err}", part.display()))?;
         let mut body = response.into_reader();
@@ -110,7 +124,7 @@ pub fn download(
         progress(have, model.size);
         while have < model.size {
             if stop.load(Ordering::SeqCst) {
-                return Err("下載已停止".into());
+                return Err("下載已停止".to_string().into());
             }
             let read = body.read(&mut buf).map_err(|err| format!("下載中斷：{err}"))?;
             if read == 0 {
@@ -127,14 +141,15 @@ pub fn download(
         }
         out.flush().map_err(|err| format!("寫不了 {}：{err}", part.display()))?;
         if have < model.size {
-            return Err(format!("下載中斷：{}", progress_text(have, model.size)));
+            return Err(format!("下載中斷：{}", progress_text(have, model.size)).into());
         }
     }
 
     let got = hex(&hasher.finalize());
     if got != model.sha256 {
         let _ = std::fs::remove_file(&part);
-        return Err(format!("下載的模型 hash 不對（{}…），已刪掉，會重新下載", &got[..12]));
+        let text = format!("下載的模型 hash 不對（{}…），已刪掉", &got[..12]);
+        return Err(DownloadError { text, corrupt: true });
     }
     std::fs::rename(&part, &target).map_err(|err| format!("改不了檔名 {}：{err}", target.display()))?;
     progress(model.size, model.size);
@@ -270,7 +285,7 @@ mod tests {
         };
         assert_eq!(server, dir.join(LLAMA_DIR).join(server_name()));
         assert_eq!(gguf, models.join(QWEN.file));
-        assert_eq!(port, DEFAULT_PORT);
+        assert_ne!(port, 0);
         let _ = std::fs::remove_dir_all(&dir);
     }
 
@@ -325,7 +340,7 @@ mod tests {
         let mut model = model_for(&body, url);
         model.sha256 = leak("0".repeat(64));
         let err = download(&model, &dir, &mut |_, _| {}, &AtomicBool::new(false)).unwrap_err();
-        assert!(err.contains("hash"), "{err}");
+        assert!(err.corrupt && err.text.contains("hash"), "{err:?}");
         assert!(!dir.join("m.gguf.part").exists());
         assert!(!dir.join("m.gguf").exists());
         server.join().unwrap();
@@ -339,11 +354,11 @@ mod tests {
         let (url, server) = serve(body.clone(), true, 1);
         let model = model_for(&body, url);
         let err = download(&model, &dir, &mut |_, _| {}, &AtomicBool::new(true)).unwrap_err();
-        assert!(err.contains("停止"), "{err}");
+        assert!(!err.corrupt && err.text.contains("停止"), "{err:?}");
         assert!(dir.join("m.gguf.part").exists());
         server.join().unwrap();
         let elsewhere = Model { url: "https://example.com/m.gguf", ..model };
-        assert!(download(&elsewhere, &dir, &mut |_, _| {}, &AtomicBool::new(false)).unwrap_err().contains("不准"));
+        assert!(download(&elsewhere, &dir, &mut |_, _| {}, &AtomicBool::new(false)).unwrap_err().text.contains("不准"));
         let _ = std::fs::remove_dir_all(&dir);
     }
 }

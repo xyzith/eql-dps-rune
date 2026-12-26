@@ -8,7 +8,7 @@ use std::time::Duration;
 
 use eql_chat::chat::{Chat, ChatSnap};
 use eql_chat::engine::{enabled, read_config, Config, Local};
-use eql_chat::model::{bundled, download, progress_text, QWEN};
+use eql_chat::model::{bundled, download, progress_text, DownloadError, QWEN};
 use eql_chat::parse::Channel;
 use eql_chat::worker::step;
 use eql_core::hub::LogPlugin;
@@ -23,6 +23,18 @@ const IDLE: Duration = Duration::from_millis(200);
 const CONFIG_EVERY: u32 = 15;
 const AFTER_BAD_CONFIG: Duration = Duration::from_secs(3);
 const AFTER_FAILURE: Duration = Duration::from_secs(10);
+/// A llama-server that fails to start this many times in a row is left alone.
+const STARTS: u32 = 3;
+
+/// Why nothing gets translated, and what to do about it.
+enum Failure {
+    /// Try again after this long.
+    Wait(String, Duration),
+    /// llama-server did not start: worth a few more tries.
+    Start(String),
+    /// Trying again would only repeat it.
+    Final(String),
+}
 
 /// What the engine status starts with once lines get translated.
 pub const READY: &str = "翻譯就緒";
@@ -197,19 +209,42 @@ impl Translator {
     /// Translates until the app ends. After a failure it reads the config again, so editing the
     /// file needs no restart.
     fn run(self) {
+        let mut starts = 0;
         while !self.shared.is_exiting() {
-            if let Err((status, wait)) = self.translate() {
+            let config = self.config();
+            let (status, wait) = match self.translate() {
+                Ok(()) => {
+                    starts = 0;
+                    continue;
+                }
+                Err(Failure::Wait(status, wait)) => (status, Some(wait)),
+                Err(Failure::Start(status)) => {
+                    starts += 1;
+                    (status, (starts < STARTS).then_some(AFTER_FAILURE))
+                }
+                Err(Failure::Final(status)) => (status, None),
+            };
+            if let Some(wait) = wait {
                 self.shared.set_status(&status);
                 std::thread::sleep(wait);
+                continue;
             }
+            self.shared.set_status(&format!("{status}。不再重試，重開 EQL DPS 會再試一次"));
+            while !self.shared.is_exiting() && self.config() == config {
+                std::thread::sleep(AFTER_BAD_CONFIG);
+            }
+            starts = 0;
         }
     }
 
     /// Reads the config, loads the model and works through the queue until the config changes.
-    fn translate(&self) -> Result<(), (String, Duration)> {
-        let failed = |err: String| (format!("翻譯沒開：{err}"), AFTER_FAILURE);
-        let config = self.config().map_err(|err| (err, AFTER_BAD_CONFIG))?;
-        self.fetch_bundled_model(&config).map_err(failed)?;
+    fn translate(&self) -> Result<(), Failure> {
+        let off = |err: String| format!("翻譯沒開：{err}");
+        let config = self.config().map_err(|err| Failure::Wait(err, AFTER_BAD_CONFIG))?;
+        self.fetch_bundled_model(&config).map_err(|err| match err.corrupt {
+            true => Failure::Final(off(err.text)),
+            false => Failure::Wait(off(err.text), AFTER_FAILURE),
+        })?;
         let label = config.label();
         let engine = Arc::new(Local::new(config.clone()));
         {
@@ -221,7 +256,7 @@ impl Translator {
             *slot = Some(engine.clone());
         }
         self.shared.set_status(&format!("載入模型中：{label}"));
-        engine.ensure_ready().map_err(failed)?;
+        engine.ensure_ready().map_err(|err| Failure::Start(off(err)))?;
         self.shared.set_status(&format!("{READY}：{label}"));
         let mut idle = 0;
         while !self.shared.is_exiting() {
@@ -245,14 +280,14 @@ impl Translator {
     }
 
     /// Downloads the bundled model if this config uses it and it is not there yet.
-    fn fetch_bundled_model(&self, config: &Config) -> Result<(), String> {
+    fn fetch_bundled_model(&self, config: &Config) -> Result<(), DownloadError> {
         let (Config::Spawn { gguf, .. }, Some(Config::Spawn { gguf: ours, .. })) = (config, &self.bundled) else {
             return Ok(());
         };
         if gguf != ours {
             return Ok(());
         }
-        let dir = ours.parent().ok_or("模型路徑不對")?;
+        let dir = ours.parent().ok_or_else(|| "模型路徑不對".to_string())?;
         let mut progress = |done, total| self.shared.set_status(&progress_text(done, total));
         download(&QWEN, dir, &mut progress, &self.shared.exiting).map(|_| ())
     }
