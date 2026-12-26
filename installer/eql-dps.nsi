@@ -53,12 +53,14 @@ VIAddVersionKey "LegalCopyright" ""
 !insertmacro MUI_LANGUAGE "TradChinese"
 
 ; Closes the app and its llama-server, but only the ones running from $INSTDIR.
-; The path goes through the environment, so no character in it needs escaping.
+; The path goes through the environment, so no character in it needs escaping. It can be missing:
+; two installers started together may share a plugin folder, and the first to finish deletes it.
+; Then nothing is closed, because every path starts with an empty one.
 ; Sysnative: this installer is 32-bit, and a 32-bit PowerShell cannot see where a 64-bit process runs from.
 !macro StopApp
   DetailPrint "關掉正在跑的 ${NAME}"
   System::Call 'kernel32::SetEnvironmentVariable(t "EQL_INSTALL_DIR", t "$INSTDIR\")'
-  nsExec::Exec `"$WINDIR\Sysnative\WindowsPowerShell\v1.0\powershell.exe" -NoProfile -NonInteractive -Command "Get-Process eql-dps,llama-server -ErrorAction SilentlyContinue | Where-Object { $$_.Path -and $$_.Path.StartsWith($$env:EQL_INSTALL_DIR, 'OrdinalIgnoreCase') } | Stop-Process -Force -PassThru | Wait-Process -Timeout 15"`
+  nsExec::Exec `"$WINDIR\Sysnative\WindowsPowerShell\v1.0\powershell.exe" -NoProfile -NonInteractive -Command "Get-Process eql-dps,llama-server -ErrorAction SilentlyContinue | Where-Object { $$env:EQL_INSTALL_DIR -and $$_.Path -and $$_.Path.StartsWith($$env:EQL_INSTALL_DIR, 'OrdinalIgnoreCase') } | Stop-Process -Force -PassThru | Wait-Process -Timeout 15"`
   Pop $0
 !macroend
 

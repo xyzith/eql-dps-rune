@@ -330,6 +330,11 @@ pub fn tree(dir: &Path) -> Tree {
     out
 }
 
+/// The number in a file, once it is written.
+fn read_number(file: &Path) -> Option<i64> {
+    fs::read_to_string(file).ok()?.parse().ok()
+}
+
 pub struct Lab {
     name: String,
     id: String,
@@ -353,7 +358,7 @@ impl Lab {
         };
         // All of it: the installer may take files from anywhere in the repo.
         copy_sources(&lab.root);
-        for dir in ["stub", "downloads", ".cache"] {
+        for dir in ["stub", "downloads", ".cache", "temp"] {
             fs::create_dir_all(lab.root.join(dir)).unwrap();
         }
         // `cargo` for rebuild.ps1: no Rune build, just the fake app.
@@ -416,6 +421,24 @@ impl Lab {
         let mut bundle = self.bundle();
         bundle["llama"]["sha256"] = json!("0".repeat(64));
         self.write_bundle(&bundle);
+    }
+
+    /// The next installer cannot pass its folder on to the script that closes the app, as when its
+    /// plugin folder is gone. That script then sees only this test run's apps, never the real one.
+    #[allow(dead_code)]
+    pub fn lose_install_dir_in_stop_app(&self) {
+        let nsi = self.root.join("installer/eql-dps.nsi");
+        let mut text = fs::read_to_string(&nsi).unwrap();
+        let tests = format!("Where-Object {{ $$_.Path -like '*DPS Test {}-*' }}", std::process::id());
+        let list = "Get-Process eql-dps,llama-server -ErrorAction SilentlyContinue | ";
+        for (from, to) in [
+            ("t \"EQL_INSTALL_DIR\"", "t \"EQL_UNUSED\""),
+            (list, &format!("{list}{tests} | ")),
+        ] {
+            assert_eq!(text.matches(from).count(), 1, "in eql-dps.nsi: {from}");
+            text = text.replace(from, to);
+        }
+        fs::write(nsi, text).unwrap();
     }
 
     /// Nothing runs before this: the config has the test identity, and the scripts take it from
@@ -513,9 +536,10 @@ impl Lab {
         self.assert_test_identity();
         // Exit codes are cut to 8 bits on the way to Linux, so only 0 or 1 leaves.
         let script = format!(
-            "$ErrorActionPreference = 'Stop'; {before}$env:Path = {} + ';' + $env:Path; \
+            "$ErrorActionPreference = 'Stop'; {}{before}$env:Path = {} + ';' + $env:Path; \
              & {} -NoProfile -ExecutionPolicy Bypass -File {} {args}; \
              if ($LASTEXITCODE -ne 0) {{ exit 1 }}; exit 0",
+            self.own_temp(),
             q(&win(&self.root.join("stub"))),
             q(&win(Path::new(POWERSHELL))),
             q(&win(&self.root.join("rebuild.ps1"))),
@@ -528,6 +552,12 @@ impl Lab {
         assert!(out.ok, "rebuild.ps1 {args} failed:\n{}", out.text);
     }
 
+    /// Gives what runs after it a temp folder of its own. NSIS can hand two installers started at the
+    /// same time the same plugin folder in a shared one, and the first to finish deletes it.
+    fn own_temp(&self) -> String {
+        format!("$env:TEMP = $env:TMP = {}; ", q(&win(&self.root.join("temp"))))
+    }
+
     pub fn cargo_args(&self) -> String {
         fs::read_to_string(self.root.join("stub/args.txt")).unwrap_or_default()
     }
@@ -535,8 +565,9 @@ impl Lab {
     fn run_exe(&self, exe: &Path, args: &str) {
         self.assert_test_identity();
         let code = ps(&format!(
-            "$p = Start-Process -FilePath {} -ArgumentList {} -PassThru; $null = $p.Handle; \
+            "{}$p = Start-Process -FilePath {} -ArgumentList {} -PassThru; $null = $p.Handle; \
              if (-not $p.WaitForExit(50000)) {{ $p.Kill(); throw 'still running' }}; $p.ExitCode",
+            self.own_temp(),
             q(&win(exe)),
             q(args)
         ));
@@ -562,11 +593,29 @@ impl Lab {
         self.run_exe(&self.install_dir().join("uninstall.exe"), &format!("/S {args}"));
     }
 
-    /// Starts the installed app; gives its pid.
+    /// Starts the installed app; gives its pid. The PowerShell that starts it stays until the app
+    /// ends, to write its exit code down.
     pub fn start_app(&self) -> u32 {
         self.assert_test_identity();
         let exe = self.install_dir().join("eql-dps.exe");
-        let pid = ps(&format!("(Start-Process -FilePath {} -PassThru).Id", q(&win(&exe)))).parse().unwrap();
+        let started = self.root.join(format!("app-{}.pid", unique()));
+        let script = format!(
+            "$ErrorActionPreference = 'Stop'; $p = Start-Process -FilePath {} -PassThru; $null = $p.Handle; \
+             [IO.File]::WriteAllText({}, $p.Id); $p.WaitForExit(); \
+             [IO.File]::WriteAllText({} + $p.Id + '.exit', $p.ExitCode)",
+            q(&win(&exe)),
+            q(&win(&started)),
+            q(&win(&self.root.join("app-"))),
+        );
+        let watcher = std::thread::spawn(move || try_ps(&script, APP_LIFE + PS_LIMIT));
+        let mut pid = None;
+        wait_until("the app's pid", PS_LIMIT, || {
+            // Before the read, so a pid written just before the end is not missed.
+            let ended = watcher.is_finished();
+            pid = read_number(&started);
+            pid.is_some() || ended
+        });
+        let pid = pid.unwrap_or_else(|| panic!("the app did not start: {:?}", watcher.join())) as u32;
         wait_until("the app to start", START_LIMIT, || self.check_app_running(pid).is_ok());
         pid
     }
@@ -578,23 +627,39 @@ impl Lab {
         all.into_iter().filter(|(_, path)| path.eq_ignore_ascii_case(&exe)).map(|(pid, _)| pid).collect()
     }
 
-    /// Whether the app with this pid still runs, and no other from the install folder.
+    /// Whether the app started as `pid` still runs, and no other from the install folder.
     /// Windows sometimes does not give the path of a running process, so no path is not taken for
-    /// "not running"; another path means that the pid went to another program.
+    /// "not running". With another name or path the pid went to another program if the app's exit
+    /// code is there; if not, the process is alive and is not called ended.
     pub fn check_app_running(&self, pid: u32) -> Result<(), String> {
         let found = ps(&format!(
             "$exe = {}; $p = Get-Process -Id {pid} -ErrorAction SilentlyContinue; \
              $exited = $false; try {{ $exited = $p.HasExited }} catch {{ }}; \
-             if (-not $p -or $exited -or $p.ProcessName -ne 'eql-dps' -or ($p.Path -and $p.Path -ne $exe)) {{ 'ended'; exit 0 }}; \
+             if (-not $p -or $exited) {{ 'ended'; exit 0 }}; \
+             if ($p.ProcessName -ne 'eql-dps' -or ($p.Path -and $p.Path -ne $exe)) {{ 'elsewhere ' + $p.ProcessName + ' [' + $p.Path + ']'; exit 0 }}; \
              Get-Process eql-dps -ErrorAction SilentlyContinue | Where-Object {{ $_.Id -ne {pid} -and $_.Path -eq $exe }} \
              | ForEach-Object {{ $_.Id }}",
             q(&win(&self.install_dir().join("eql-dps.exe")))
         ));
-        match found.as_str() {
-            "" => Ok(()),
-            "ended" => Err(format!("the app with pid {pid}: 行程已結束")),
-            others => Err(format!("the app with pid {pid} runs, but so do others: {others}")),
+        let exit = self.root.join(format!("app-{pid}.exit"));
+        if found.is_empty() {
+            return Ok(());
         }
+        if let Some(process) = found.strip_prefix("elsewhere ") {
+            if read_number(&exit).is_none() {
+                return Err(format!("pid {pid} is alive, but is not the app of the install folder: {process}"));
+            }
+        } else if found != "ended" {
+            return Err(format!("the app with pid {pid} runs, but so do others: {found}"));
+        }
+        // The exit code is written just after the end.
+        for _ in 0..50 {
+            if let Some(code) = read_number(&exit) {
+                return Err(format!("the app with pid {pid}: 行程已結束, exit code {code}"));
+            }
+            std::thread::sleep(Duration::from_millis(100));
+        }
+        Err(format!("the app with pid {pid}: 行程已結束, exit code unknown"))
     }
 
     /// Settings, a downloaded model and the old version's browser data, as an earlier run left them.
