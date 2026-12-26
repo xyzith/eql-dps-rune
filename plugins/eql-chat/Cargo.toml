@@ -16,4 +16,4 @@ ureq = { version = "2", default-features = false, features = ["json"] }
 [target.'cfg(windows)'.dependencies]
 # HTTPS for the model download goes through Windows' own TLS (schannel). Nothing to compile in C.
 ureq = { version = "2", default-features = false, features = ["json", "native-tls"] }
-windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_Security", "Win32_System_JobObjects", "Win32_System_Threading"] }
+windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_Security", "Win32_System_Diagnostics_Debug", "Win32_System_JobObjects", "Win32_System_Threading"] }

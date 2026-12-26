@@ -229,6 +229,15 @@ impl Drop for TempFolder {
     }
 }
 
+/// Compiles a windowless program whose only class is `class`, with `main` as its Main method.
+pub fn fake_exe(exe: &Path, class: &str, main: &str) {
+    ps(&format!(
+        "Add-Type -OutputType WindowsApplication -OutputAssembly {} -TypeDefinition \
+         'public static class {class} {{ public static {main} }}'",
+        q(&win(exe))
+    ));
+}
+
 pub fn fakes() -> &'static Fakes {
     static FAKES: OnceLock<Fakes> = OnceLock::new();
     FAKES.get_or_init(|| {
@@ -236,11 +245,7 @@ pub fn fakes() -> &'static Fakes {
         fs::create_dir_all(&dir.0).unwrap();
         let build = |class: &str, body: &str| {
             let exe = dir.0.join(format!("{class}.exe"));
-            ps(&format!(
-                "Add-Type -OutputType WindowsApplication -OutputAssembly {} -TypeDefinition \
-                 'public static class {class} {{ public static void Main() {{ {body} }} }}'",
-                q(&win(&exe))
-            ));
+            fake_exe(&exe, class, &format!("void Main() {{ {body} }}"));
             fs::read(&exe).unwrap_or_else(|e| panic!("no fake exe {exe:?}: {e}"))
         };
         let run = &format!("System.Threading.Thread.Sleep({});", APP_LIFE.as_millis());
@@ -269,6 +274,50 @@ fn nsis_zip(url: &str, hash: &str) -> PathBuf {
 const BUILD_PREFIX: &str = "eql-dps-fox208-";
 /// A cold build takes about four minutes.
 const BUILD_LIMIT: Duration = Duration::from_secs(20 * 60);
+
+/// Runs the real `rebuild.ps1 -BuildOnly` with Windows' own cargo and returns the bytes of the
+/// release exe. Only llama.cpp is a fake and the product has a test name; nothing is installed.
+/// Cargo's output stays in the Temp folder for the next run.
+#[allow(dead_code)]
+pub fn release_exe() -> Result<Vec<u8>, String> {
+    const PREFIX: &str = "eql-dps-fox253-";
+    let lock = File::create(std::env::temp_dir().join(format!("{PREFIX}build.lock"))).unwrap();
+    lock.lock().unwrap();
+    // Not dropped: that would remove the folder. The space is there because a user name can have one.
+    let lab = std::mem::ManuallyDrop::new(Lab {
+        name: format!("{NAME_PREFIX}release"),
+        id: format!("{ID_PREFIX}release"),
+        root: temp().join(format!("{PREFIX}release build")),
+        pids: Mutex::default(),
+    });
+    for entry in fs::read_dir(&lab.root).into_iter().flatten().map(|e| e.unwrap().path()) {
+        if entry.file_name().is_some_and(|name| name != "target") {
+            let removed = if entry.is_dir() { fs::remove_dir_all(&entry) } else { fs::remove_file(&entry) };
+            removed.map_err(|e| format!("cannot remove {entry:?}: {e}"))?;
+        }
+    }
+    lab.fill();
+    lab.assert_test_identity();
+
+    let exe = lab.root.join("target/release/eql-dps.exe");
+    let _ = fs::remove_file(&exe);
+    let script = format!(
+        "{}& {} -NoProfile -ExecutionPolicy Bypass -File {} -BuildOnly; if ($LASTEXITCODE -ne 0) {{ exit 1 }}; exit 0",
+        lab.own_temp(),
+        q(&win(Path::new(POWERSHELL))),
+        q(&win(&lab.root.join("rebuild.ps1"))),
+    );
+    let out = try_ps(&script, BUILD_LIMIT)?;
+    let bytes = fs::read(&exe).map_err(|e| format!("no {exe:?}: {e}\n{}", out.text));
+    // Keep cargo's output only.
+    for dir in [".cache", "temp", "downloads", "target/installer"] {
+        let _ = fs::remove_dir_all(lab.root.join(dir));
+    }
+    if !out.ok {
+        return Err(format!("rebuild.ps1 -BuildOnly failed:\n{}", out.text));
+    }
+    bytes
+}
 
 /// Copies the working tree to Windows, makes a debug build of one `what` (`--example x`) of the app
 /// there and returns the bytes of `exe` (under `target\debug`). Cargo's output stays in the Temp
@@ -406,11 +455,8 @@ impl Lab {
             root: temp().join(format!("{ROOT_PREFIX}{tag}")),
             pids: Mutex::default(),
         };
-        // All of it: the installer may take files from anywhere in the repo.
-        copy_sources(&lab.root);
-        for dir in ["stub", "downloads", ".cache", "temp"] {
-            fs::create_dir_all(lab.root.join(dir)).unwrap();
-        }
+        lab.fill();
+        fs::create_dir_all(lab.root.join("stub")).unwrap();
         // `cargo` for rebuild.ps1: no Rune build, just the fake app.
         let stub = "@echo off\r\n\
             >>\"%~dp0args.txt\" echo %*\r\n\
@@ -418,17 +464,26 @@ impl Lab {
             copy /y \"%~dp0app.exe\" \"%~dp0..\\target\\release\\eql-dps.exe\" >nul\r\n";
         fs::write(lab.root.join("stub/cargo.cmd"), stub).unwrap();
         lab.set_app(exe);
+        lab
+    }
 
-        let mut bundle = lab.bundle();
+    /// Copies the repo into the lab's folder and gives the copy the lab's identity, NSIS and
+    /// llama.cpp version 1.
+    fn fill(&self) {
+        // All of it: the installer may take files from anywhere in the repo.
+        copy_sources(&self.root);
+        for dir in ["downloads", ".cache", "temp"] {
+            fs::create_dir_all(self.root.join(dir)).unwrap();
+        }
+        let mut bundle = self.bundle();
         let text = |v: &Value| v.as_str().expect("a string in bundle.json").to_string();
         let (url, hash) = (text(&bundle["nsis"]["url"]), text(&bundle["nsis"]["sha256"]));
         let zip = nsis_zip(&url, &hash);
-        fs::copy(&zip, lab.root.join(".cache").join(zip.file_name().unwrap())).unwrap();
-        bundle["name"] = json!(lab.name);
-        bundle["id"] = json!(lab.id);
-        lab.write_bundle(&bundle);
-        lab.set_llama(1);
-        lab
+        fs::copy(&zip, self.root.join(".cache").join(zip.file_name().unwrap())).unwrap();
+        bundle["name"] = json!(self.name);
+        bundle["id"] = json!(self.id);
+        self.write_bundle(&bundle);
+        self.set_llama(1);
     }
 
     fn bundle(&self) -> Value {

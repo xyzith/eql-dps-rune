@@ -15,3 +15,7 @@ opt-level = 3
 
 [profile.dev.package.regex-syntax]
 opt-level = 3
+
+# FOX-253: the model check hashes gigabytes; without this one test takes minutes.
+[profile.dev.package.sha2]
+opt-level = 3

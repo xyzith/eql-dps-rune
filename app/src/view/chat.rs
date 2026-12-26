@@ -56,18 +56,13 @@ pub fn column(state: &State, k: &Kit, layer: &mut Vec<El>) -> El {
 /// How the engine is doing, and how many lines wait for it.
 fn engine(k: &Kit, chat: &ChatPane) -> El {
     let status = chat.snap.engine.as_str();
-    let ink = if status.starts_with(READY) { k.c.text_base } else { k.c.text_muted };
+    let ready = status.starts_with(READY);
+    let ink = if ready { k.c.text_base } else { k.c.text_muted };
     let shown = if status.is_empty() { "…" } else { status };
-    let line = row().w_full().px(PAD).py(8.0).gap(8.0).items_baseline().child(
-        text(shown)
-            .key("chat-engine")
-            .font(k.ty.text_xsmall)
-            .color(ink)
-            .grow(1.0)
-            .shrink()
-            .truncate()
-            .help_when_truncated(shown),
-    );
+    let words = text(shown).key("chat-engine").font(k.ty.text_xsmall).color(ink).grow(1.0).shrink();
+    // What is wrong and what to do about it is shown in full.
+    let words = if ready { words.truncate().help_when_truncated(shown) } else { words.wrap() };
+    let line = row().w_full().px(PAD).py(8.0).gap(8.0).items_baseline().child(words);
     match chat.snap.waiting {
         0 => line,
         waiting => line.child(number(k, format!("排隊 {waiting}"), parts::taken()).key("chat-queue")),

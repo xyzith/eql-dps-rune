@@ -130,6 +130,15 @@ Section "${NAME}" SecApp
   !insertmacro StopOnError "寫不進 ${APP_EXE}"
   WriteUninstaller "$INSTDIR\uninstall.exe"
   !insertmacro StopOnError "寫不進 uninstall.exe"
+
+  ; Emptied first, so no text of an older release stays behind.
+  RMDir /r "$INSTDIR\licenses"
+  SetOutPath "$INSTDIR\licenses"
+  ClearErrors
+  File "/oname=EQL-DPS-LICENSE.txt" "..\LICENSE"
+  File "licenses\*.*"
+  !insertmacro StopOnError "寫不進授權文字"
+  SetOutPath "$INSTDIR"
 SectionEnd
 
 Section /o "公會聊天翻譯" SecChat
@@ -218,6 +227,7 @@ Section "un.${NAME}" UnApp
   !insertmacro DeleteOrStop "RMDir /r" "$INSTDIR\llama" "llama.cpp"
   !insertmacro DeleteOrStop "RMDir /r" "$INSTDIR\llama.new" "llama.cpp"
   !insertmacro DeleteOrStop "RMDir /r" "$INSTDIR\llama.old" "llama.cpp"
+  !insertmacro DeleteOrStop "RMDir /r" "$INSTDIR\licenses" "授權文字"
   Delete "$INSTDIR\uninstall.exe"
   RMDir "$INSTDIR"
   Delete "$SMPROGRAMS\${NAME}.lnk"

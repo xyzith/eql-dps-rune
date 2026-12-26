@@ -79,6 +79,8 @@ pub struct State {
     pub look: Look,
     pub on_top: OnTop,
     pub click_through: ClickThrough,
+    /// Whether a log past 50 MB is emptied. Off by default.
+    pub clear_log: bool,
     pub snap: UiSnap,
     pub logs: Logs,
     pub picks: Picks,
@@ -111,6 +113,7 @@ impl State {
         Self {
             reader: Reader::start(settings.clone(), log_dir, chat.as_ref().map(ChatPane::log)),
             look: settings.look(chat.is_some()),
+            clear_log: settings.clear_log(),
             settings,
             on_top,
             click_through,
@@ -393,6 +396,12 @@ impl State {
         let on = !self.on_top.is_on();
         self.on_top.set(on);
         self.settings.save_on_top(on);
+    }
+
+    pub fn toggle_clear_log(&mut self) {
+        self.clear_log = !self.clear_log;
+        self.settings.save_clear_log(self.clear_log);
+        self.reader.clear_log(self.clear_log, self.now_ms());
     }
 
     /// Closes what lies over the columns too: no click could close it once they pass through.

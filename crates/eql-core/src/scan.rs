@@ -1,7 +1,4 @@
-use std::collections::BTreeSet;
-
-use crate::name::player_shaped;
-use crate::parse::{mote_rank_index, parse_message, summon_spell, Group, Raw, SUMMON_ARM_SECS};
+use crate::parse::{mote_rank_index, parse_message, Raw};
 use crate::tail::Tail;
 use crate::time::{split_header, LogStamp};
 
@@ -15,8 +12,7 @@ pub enum PetEvent {
 pub struct ScanNotes {
     pub pets: Vec<String>,
     pub events: Vec<PetEvent>,
-    /// Master, charm, summon, and slain lines, in order, with headers.
-    /// A summoned pet's name is a synthesized heal at the naming line, so the old hit is not replayed.
+    /// Master, owner, cast, charm, and slain lines, in order, with headers.
     pub pet_lines: Vec<String>,
     pub group: Vec<String>,
     pub zone_line: Option<String>,
@@ -54,11 +50,6 @@ pub fn scan_notes(lines: &[String]) -> ScanNotes {
     let mut mote_points = 0u64;
     let mut mote_counts = [0u64; 10];
     let mut fragment_counts = [0u64; 10];
-    let mut summon_arm: Option<(String, LogStamp)> = None;
-    let mut folded: BTreeSet<String> = BTreeSet::new();
-    let mut engaged: BTreeSet<String> = BTreeSet::new();
-    let mut grouped = false;
-    let mut members: BTreeSet<String> = BTreeSet::new();
     for line in lines {
         let line = line.as_str();
         let Some((stamp, msg)) = split_header(line) else {
@@ -68,47 +59,22 @@ pub fn scan_notes(lines: &[String]) -> ScanNotes {
         match parse_message(msg) {
             Some(Raw::Master { pet }) => {
                 pets.push(pet.clone());
-                folded.insert(pet.to_ascii_lowercase());
                 events.push(PetEvent::Master(pet));
                 pet_lines.push(line.to_string());
             }
             Some(Raw::Owner { .. }) => pet_lines.push(line.to_string()),
             Some(Raw::CharmOff { pet }) => {
-                match &pet {
-                    Some(name) => {
-                        folded.remove(&name.to_ascii_lowercase());
-                    }
-                    None if folded.len() == 1 => folded.clear(),
-                    None => {}
-                }
                 events.push(PetEvent::Off(pet));
                 pet_lines.push(line.to_string());
             }
             Some(Raw::Slain { target }) => {
-                folded.remove(&target.to_ascii_lowercase());
                 events.push(PetEvent::Off(Some(target)));
                 pet_lines.push(line.to_string());
             }
-            Some(Raw::CastBegin { spell }) => {
-                if summon_spell(&spell) {
-                    summon_arm = Some((spell, stamp));
-                }
+            Some(Raw::CastBegin { .. } | Raw::CastFail { .. } | Raw::CharmLand { .. }) => {
                 pet_lines.push(line.to_string());
             }
-            Some(Raw::CastFail { spell }) => {
-                if summon_arm.as_ref().is_some_and(|(armed, _)| armed.eq_ignore_ascii_case(&spell)) {
-                    summon_arm = None;
-                }
-                pet_lines.push(line.to_string());
-            }
-            Some(Raw::CharmLand { target }) => {
-                folded.insert(target.to_ascii_lowercase());
-                pet_lines.push(line.to_string());
-            }
-            Some(Raw::Group(event)) => {
-                note_scan_group(&mut grouped, &mut members, &event);
-                group.push(line.to_string());
-            }
+            Some(Raw::Group(_)) => group.push(line.to_string()),
             Some(Raw::Zone { .. }) => {
                 zone_line = Some(line.to_string());
                 instance_lines = std::mem::take(&mut pending_instance_lines);
@@ -131,48 +97,6 @@ pub fn scan_notes(lines: &[String]) -> ScanNotes {
                     }
                 }
             }
-            Some(Raw::Heal { healer, target, .. }) => {
-                if healer.eq_ignore_ascii_case("you") {
-                    note_summon_candidate(
-                        &mut summon_arm,
-                        &mut folded,
-                        &engaged,
-                        grouped,
-                        &members,
-                        stamp,
-                        &target,
-                        line,
-                        &mut pet_lines,
-                    );
-                }
-            }
-            Some(Raw::Damage { attacker, target, .. }) => {
-                note_summon_candidate(
-                    &mut summon_arm,
-                    &mut folded,
-                    &engaged,
-                    grouped,
-                    &members,
-                    stamp,
-                    &attacker,
-                    line,
-                    &mut pet_lines,
-                );
-                note_scan_engaged(&folded, &mut engaged, &attacker, &target);
-            }
-            Some(Raw::Attempt { attacker, .. }) => {
-                note_summon_candidate(
-                    &mut summon_arm,
-                    &mut folded,
-                    &engaged,
-                    grouped,
-                    &members,
-                    stamp,
-                    &attacker,
-                    line,
-                    &mut pet_lines,
-                );
-            }
             _ => {}
         }
     }
@@ -189,71 +113,6 @@ pub fn scan_notes(lines: &[String]) -> ScanNotes {
         mote_counts,
         fragment_counts,
     }
-}
-
-fn note_scan_group(grouped: &mut bool, members: &mut BTreeSet<String>, event: &Group) {
-    match event {
-        Group::Invite { .. } => {}
-        Group::Agree { name } | Group::Member { name } => {
-            *grouped = true;
-            members.insert(name.to_ascii_lowercase());
-        }
-        Group::Joined => *grouped = true,
-        Group::Leave { name } => {
-            members.remove(&name.to_ascii_lowercase());
-        }
-        Group::Ended => {
-            *grouped = false;
-            members.clear();
-        }
-    }
-}
-
-fn note_scan_engaged(folded: &BTreeSet<String>, engaged: &mut BTreeSet<String>, attacker: &str, target: &str) {
-    let you = attacker.eq_ignore_ascii_case("you");
-    if !you && !folded.contains(&attacker.to_ascii_lowercase()) {
-        return;
-    }
-    let target_name = target.trim().trim_end_matches(['.', '!', ',']);
-    if target_name.is_empty() || target_name.eq_ignore_ascii_case("you") || !player_shaped(target_name) {
-        return;
-    }
-    engaged.insert(target_name.to_ascii_lowercase());
-}
-
-/// The naming line is not replayed. A one-point heal at its header spends the summon window on startup.
-fn note_summon_candidate(
-    arm: &mut Option<(String, LogStamp)>,
-    folded: &mut BTreeSet<String>,
-    engaged: &BTreeSet<String>,
-    grouped: bool,
-    members: &BTreeSet<String>,
-    stamp: LogStamp,
-    raw_name: &str,
-    line: &str,
-    pet_lines: &mut Vec<String>,
-) {
-    let Some((_, at)) = arm.as_ref() else {
-        return;
-    };
-    if stamp < *at || stamp.saturating_secs_after(*at) > SUMMON_ARM_SECS {
-        return;
-    }
-    let name = raw_name.trim().trim_end_matches(['.', '!', ',']);
-    if name.is_empty() || name.eq_ignore_ascii_case("you") || !player_shaped(name) {
-        return;
-    }
-    let key = name.to_ascii_lowercase();
-    if (grouped && members.contains(&key)) || engaged.contains(&key) || folded.contains(&key) {
-        return;
-    }
-    let Some(split) = line.find("] ") else {
-        return;
-    };
-    let header = &line[..=split + 1];
-    pet_lines.push(format!("{header}You healed {name} for 1 hit points by Skin like Steel."));
-    folded.insert(key);
-    *arm = None;
 }
 
 #[cfg(test)]

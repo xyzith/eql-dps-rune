@@ -29,6 +29,8 @@ enum Job {
     Auto(u64),
     /// Stay on this log.
     Pin(PathBuf, u64),
+    /// Whether to empty a log that grew too big.
+    ClearLog(bool, u64),
 }
 
 /// What the log dropdown shows.
@@ -97,6 +99,10 @@ impl Reader {
         self.send(Job::Pin(path, now_ms));
     }
 
+    pub fn clear_log(&mut self, on: bool, now_ms: u64) {
+        self.send(Job::ClearLog(on, now_ms));
+    }
+
     fn send(&mut self, job: Job) {
         if self.jobs.send(job).is_ok() {
             self.sent += 1;
@@ -135,6 +141,8 @@ struct Worker {
 
 impl Worker {
     fn run(mut self, inbox: Receiver<Job>) {
+        // Before the first read, which is what empties a log.
+        lock(&self.shared.meter).set_auto_clear(self.settings.clear_log());
         self.open_remembered();
         self.finish(0);
         for job in inbox {
@@ -154,6 +162,10 @@ impl Worker {
                         self.open(path);
                     }
                     self.poll(now);
+                    now
+                }
+                Job::ClearLog(on, now) => {
+                    lock(&self.shared.meter).set_auto_clear(on);
                     now
                 }
                 Job::Pin(path, now) => {

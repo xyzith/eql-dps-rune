@@ -61,9 +61,21 @@ function Build-Installer {
     }
     Write-Host "重編"
     $target = Join-Path $Root "target"
+    # crt-static: the app then runs without the Visual C++ runtime installed.
+    # The remaps keep this machine's folders, and so the Windows user name, out of the exe.
+    $cargoHome = if ($env:CARGO_HOME) { $env:CARGO_HOME } else { Join-Path $env:USERPROFILE ".cargo" }
+    $flags = @("-Ctarget-feature=+crt-static", "--remap-path-prefix=$cargoHome=cargo", "--remap-path-prefix=$Root=src")
+    $before = $env:CARGO_ENCODED_RUSTFLAGS
     Push-Location $Root
-    try { & cargo build --release --locked --target-dir $target -p eql-dps }
-    finally { Pop-Location }
+    try {
+        # Split at 0x1F, so a folder with a space in it stays in one piece.
+        $env:CARGO_ENCODED_RUSTFLAGS = $flags -join [char]0x1F
+        & cargo build --release --locked --target-dir $target -p eql-dps
+    }
+    finally {
+        $env:CARGO_ENCODED_RUSTFLAGS = $before
+        Pop-Location
+    }
     if ($LASTEXITCODE -ne 0) { throw "cargo build 失敗，結束碼 $LASTEXITCODE" }
 
     $version = [regex]::Match((Get-Content (Join-Path $Root "app\Cargo.toml") -Raw), '(?m)^version\s*=\s*"([\d.]+)"').Groups[1].Value

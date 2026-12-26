@@ -53,7 +53,17 @@ fn following(state: &State, k: &Kit) -> El {
                 .truncate_middle()
                 .help_when_truncated(snap.log_path.as_str()),
         )
+        // Beside the log it empties. Hidden with the other controls while clicks pass through.
+        .children((!state.click_through.is_on()).then(|| clear_log(state, k)))
         .child(text(state.status()).key("status-follow").font(k.ty.text_xsmall).color(k.c.text_base))
+}
+
+fn clear_log(state: &State, k: &Kit) -> El {
+    toggle(k, "自動清 log", state.clear_log)
+        .help("log 超過 50 MB 就整個清空，舊紀錄救不回來")
+        .on_press(State::toggle_clear_log)
+        .build(k)
+        .key("clear-log")
 }
 
 fn map_button(state: &State, k: &Kit) -> El {

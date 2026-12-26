@@ -2,8 +2,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use crate::name::{canonical_name, player_shaped, same_name};
 use crate::parse::{
-    charm_spell, mote_rank_index, parse_message, possessive_owner, possessive_pet, summon_spell, Category, Group, Raw,
-    SUMMON_ARM_SECS,
+    charm_spell, mote_rank_index, parse_message, possessive_owner, possessive_pet, Category, Group, Raw,
 };
 use crate::time::{split_header, LogStamp};
 
@@ -252,16 +251,6 @@ const CHARM_ARM_SECS: u64 = 12;
 /// Short on purpose: a split fight can be selected together, a welded one cannot be pulled apart.
 pub const QUIET_SECS: u64 = 4;
 
-/// Own combat-pet summon, waiting for the pet's name.
-///
-/// A later cast does not cancel this. Augment Death is cast on the pet before its name appears.
-/// Fizzle or interrupt of this spell does. `SUMMON_ARM_SECS` is the window.
-#[derive(Clone, Debug)]
-struct SummonArm {
-    spell: String,
-    at: LogStamp,
-}
-
 #[derive(Clone, Debug, Default)]
 struct ZoneVisit {
     completed: u64,
@@ -303,7 +292,6 @@ pub struct Session {
     /// Fragment stacks for `parse::MOTE_RANKS`. Points already sit in `mote_points` at twice the rank.
     fragment_counts: [u64; 10],
     charm_arm: Option<CharmArm>,
-    summon_arm: Option<SummonArm>,
     /// Where each character's log was left (lowercase name), kept across log switches.
     seen: BTreeMap<String, Seen>,
     /// Set by a switch back to a character: its lines up to here are already counted.
@@ -343,7 +331,6 @@ impl Session {
             mote_counts: [0; 10],
             fragment_counts: [0; 10],
             charm_arm: None,
-            summon_arm: None,
             seen: BTreeMap::new(),
             counted: None,
             kept: 0,
@@ -583,22 +570,12 @@ impl Session {
     }
 
     fn note_cast(&mut self, stamp: LogStamp, spell: &str) {
-        if charm_spell(spell) {
-            self.charm_arm = Some(CharmArm { spell: spell.to_string(), at: stamp });
-        } else {
-            self.charm_arm = None;
-        }
-        if summon_spell(spell) {
-            self.summon_arm = Some(SummonArm { spell: spell.to_string(), at: stamp });
-        }
+        self.charm_arm = charm_spell(spell).then(|| CharmArm { spell: spell.to_string(), at: stamp });
     }
 
     fn note_cast_fail(&mut self, spell: &str) {
         if self.charm_arm.as_ref().is_some_and(|arm| arm.spell.eq_ignore_ascii_case(spell)) {
             self.charm_arm = None;
-        }
-        if self.summon_arm.as_ref().is_some_and(|arm| arm.spell.eq_ignore_ascii_case(spell)) {
-            self.summon_arm = None;
         }
     }
 
@@ -615,30 +592,6 @@ impl Session {
         }
         self.note_master(&name);
         self.charm_arm = None;
-    }
-
-    /// Bind the first eligible proper name while a combat-pet summon is armed.
-    /// A rejected name does not spend the window.
-    fn claim_summoned(&mut self, stamp: LogStamp, raw_name: &str) {
-        let Some(arm) = &self.summon_arm else {
-            return;
-        };
-        if stamp < arm.at || stamp.saturating_secs_after(arm.at) > SUMMON_ARM_SECS {
-            return;
-        }
-        let name = canonical_name(raw_name, &self.character);
-        if name.is_empty() || name.eq_ignore_ascii_case(&self.character) || !player_shaped(&name) {
-            return;
-        }
-        let key = name.to_ascii_lowercase();
-        if self.grouped && self.members.contains(&key) {
-            return;
-        }
-        if self.engaged.contains(&key) || self.owner_of(&name).is_some() {
-            return;
-        }
-        self.note_master(&name);
-        self.summon_arm = None;
     }
 
     fn is_folded(&self, name: &str) -> bool {
@@ -726,7 +679,7 @@ impl Session {
                 self.add_loot(count, points, mote.as_deref(), fragment)
             }
             Raw::Slain { target } => self.charm_off(Some(target)),
-            Raw::Attempt { attacker, .. } => self.claim_summoned(stamp, &attacker),
+            Raw::Attempt { .. } => {}
             Raw::Heal {
                 healer,
                 target,
@@ -965,7 +918,6 @@ impl Session {
         }
         let attacker_name = canonical_name(attacker, &self.character);
         let target_name = canonical_name(target, &self.character);
-        self.claim_summoned(stamp, &attacker_name);
         if enemy_pet(&target_name) {
             return;
         }
@@ -1052,9 +1004,6 @@ impl Session {
         spell: &str,
     ) {
         let healer_name = canonical_name(healer, &self.character);
-        if healer_name.eq_ignore_ascii_case(&self.character) {
-            self.claim_summoned(stamp, target);
-        }
         let owner = self.owner_of(&healer_name);
         if !player_shaped(&healer_name) && owner.is_none() {
             return;
@@ -1325,107 +1274,18 @@ mod tests {
         format!("[Mon Oct 26 00:{min:02}:{sec:02} 2026] {msg}")
     }
 
+    /// The log does not say whose pet a new name is, so casting a summon claims nobody.
     #[test]
-    fn a_summon_binds_the_first_proper_name_in_the_window() {
-        let mut healed = Session::new("Rowan");
-        healed.push_line(&at(0, "You begin casting Malignant Dead."));
-        healed.push_line(&at(9, "You healed Zartik for 104 hit points by Skin like Steel."));
-        healed.push_line(&at(10, "Zartik hits a bat for 20 points of damage."));
-        healed.push_line(&at(11, "Xarantik hits a bat for 9 points of damage."));
-        assert_eq!(actor_total(&healed, 0, "Rowan"), 20);
-        assert_eq!(actor_total(&healed, 0, "Zartik"), 0);
-        assert_eq!(actor_total(&healed, 0, "Xarantik"), 9);
-
-        let mut swing = Session::new("Rowan");
-        swing.push_line(&at(0, "You begin casting Malignant Dead."));
-        swing.push_line(&at(20, "Xarantik slashes a bat for 20 points of damage."));
-        assert_eq!(actor_total(&swing, 0, "Rowan"), 20);
-        assert_eq!(actor_total(&swing, 0, "Xarantik"), 0);
-
-        let mut missed = Session::new("Rowan");
-        missed.push_line(&at(0, "You begin casting Summon Dead."));
-        missed.push_line(&at(10, "Xarantik tries to hit a bat, but misses!"));
-        missed.push_line(&at(11, "Xarantik hits a bat for 15 points of damage."));
-        missed.push_line(&at(12, "Zartik hits a bat for 9 points of damage."));
-        assert_eq!(actor_total(&missed, 0, "Rowan"), 15);
-        assert_eq!(actor_total(&missed, 0, "Zartik"), 9);
-
-        let mut late = Session::new("Rowan");
-        late.push_line(&at(0, "You begin casting Invoke Death VIII."));
-        late.push_line(&at(20, "You begin casting Wolf Form V."));
-        late.push_line(&at(180, "You healed Zonantik for 113 hit points by Skin like Steel."));
-        late.push_line(&at(264, "Zonantik slashes Amygdalan warrior for 157 points of damage."));
-        assert_eq!(actor_total(&late, 0, "Rowan"), 157);
-        assert_eq!(actor_total(&late, 0, "Zonantik"), 0);
-
-        let mut inside = Session::new("Rowan");
-        inside.push_line(&at(0, "You begin casting Malignant Dead."));
-        inside.push_line(&at(600, "Jonann hits a bat for 4 points of damage."));
-        assert_eq!(actor_total(&inside, 0, "Rowan"), 4);
-
-        let mut outside = Session::new("Rowan");
-        outside.push_line(&at(0, "You begin casting Malignant Dead."));
-        outside.push_line(&at(601, "You hit a bat for 1 point of damage."));
-        outside.push_line(&at(601, "Jonann hits a bat for 4 points of damage."));
-        assert_eq!(actor_total(&outside, 0, "Rowan"), 1);
-        assert_eq!(actor_total(&outside, 0, "Jonann"), 4);
-    }
-
-    #[test]
-    fn a_summon_window_stays_through_the_next_spell_and_skips_the_wrong_names() {
-        let mut augment = Session::new("Rowan");
-        augment.push_line(&at(0, "You begin casting Malignant Dead."));
-        augment.push_line(&at(16, "You begin casting Augment Death."));
-        augment.push_line(&at(17, "Gobn hits a bat for 11 points of damage."));
-        assert_eq!(actor_total(&augment, 0, "Rowan"), 11);
-
-        let mut horse = Session::new("Rowan");
-        horse.push_line(&at(0, "You begin casting Summon Horse."));
-        horse.push_line(&at(5, "You hit a bat for 1 point of damage."));
-        horse.push_line(&at(5, "Xarantik hits a bat for 20 points of damage."));
-        assert_eq!(actor_total(&horse, 0, "Rowan"), 1);
-        assert_eq!(actor_total(&horse, 0, "Xarantik"), 20);
-
-        let mut fizzle = Session::new("Rowan");
-        fizzle.push_line(&at(0, "You begin casting Malignant Dead."));
-        fizzle.push_line(&at(2, "Your Malignant Dead spell fizzles."));
-        fizzle.push_line(&at(5, "You hit a bat for 1 point of damage."));
-        fizzle.push_line(&at(5, "Zartik hits a bat for 20 points of damage."));
-        assert_eq!(actor_total(&fizzle, 0, "Rowan"), 1);
-        assert_eq!(actor_total(&fizzle, 0, "Zartik"), 20);
-
-        let mut grouped = Session::new("Rowan");
-        grouped.push_line(&at(0, "You have joined the group."));
-        grouped.push_line(&at(1, "Brakka has joined the group."));
-        grouped.push_line(&at(2, "You begin casting Malignant Dead."));
-        grouped.push_line(&at(5, "Brakka hits a bat for 12 points of damage."));
-        grouped.push_line(&at(6, "Zartik hits a bat for 20 points of damage."));
-        assert_eq!(actor_total(&grouped, 0, "Brakka"), 12);
-        assert_eq!(actor_total(&grouped, 0, "Rowan"), 20);
-        assert_eq!(actor_total(&grouped, 0, "Zartik"), 0);
-
-        let mut other_heal = Session::new("Rowan");
-        other_heal.push_line(&at(0, "You begin casting Malignant Dead."));
-        other_heal.push_line(&at(3, "Brakka healed Rowan for 10 hit points by Complete Heal."));
-        other_heal.push_line(&at(4, "Zartik hits a bat for 20 points of damage."));
-        assert_eq!(actor_total(&other_heal, 0, "Rowan"), 20);
-        assert_eq!(actor_total(&other_heal, 0, "Brakka"), 0);
-
-        let mut npc = Session::new("Rowan");
-        npc.push_line(&at(0, "a ghoul ritualist animates an undead servant."));
-        npc.push_line(&at(1, "You have been summoned!"));
-        npc.push_line(&at(2, "You hit a bat for 1 point of damage."));
-        npc.push_line(&at(2, "Zartik hits a bat for 20 points of damage."));
-        assert_eq!(actor_total(&npc, 0, "Rowan"), 1);
-        assert_eq!(actor_total(&npc, 0, "Zartik"), 20);
-
-        let mut old_pet = Session::new("Rowan");
-        old_pet.push_line(&at(0, "Gonn says, 'Following you, Master.'"));
-        old_pet.push_line(&at(1, "You begin casting Malignant Dead."));
-        old_pet.push_line(&at(2, "Gonn hits a bat for 4 points of damage."));
-        old_pet.push_line(&at(3, "Zartik hits a bat for 9 points of damage."));
-        assert_eq!(actor_total(&old_pet, 0, "Rowan"), 13);
-        assert_eq!(actor_total(&old_pet, 0, "Zartik"), 0);
+    fn a_summon_leaves_every_name_on_its_own_until_the_pet_speaks() {
+        let mut session = Session::new("Rowan");
+        session.push_line(&at(0, "You begin casting Summon Dead."));
+        session.push_line(&at(5, "You hit a bat for 10 points of damage."));
+        session.push_line(&at(6, "Odessa slashes a bat for 500 points of damage."));
+        session.push_line(&at(7, "Zartik hits a bat for 20 points of damage."));
+        let totals = |session: &Session| ["Rowan", "Odessa", "Zartik"].map(|name| actor_total(session, 0, name));
+        assert_eq!(totals(&session), [10, 500, 20]);
+        session.push_line(&at(8, "Zartik told you, 'Attacking a bat Master.'"));
+        assert_eq!(totals(&session), [30, 500, 0]);
     }
 
     #[test]
