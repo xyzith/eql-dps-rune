@@ -27,6 +27,8 @@ pub const PS_LIMIT: Duration = Duration::from_secs(60);
 pub const REBUILD_LIMIT: Duration = Duration::from_secs(240);
 /// The most `Lab::start_app` waits for the app to run.
 pub const START_LIMIT: Duration = Duration::from_secs(10);
+/// The most one uninstall may take: it may try for 10 seconds for each thing it cannot delete.
+const UNINSTALL_LIMIT: Duration = Duration::from_secs(90);
 /// How long a fake app runs when nothing closes it: longer than any test can take after starting it,
 /// but not for ever, in case the test run is killed before its cleanup.
 pub const APP_LIFE: Duration = Duration::from_secs(60 * 60);
@@ -591,6 +593,52 @@ impl Lab {
     /// Uninstalls as Windows does; returns before it is done.
     pub fn uninstall(&self, args: &str) {
         self.run_exe(&self.install_dir().join("uninstall.exe"), &format!("/S {args}"));
+    }
+
+    /// Uninstalls, waits for the end and gives the exit code. Runs a copy with `_?=`, as the
+    /// uninstaller does by itself, so `uninstall.exe` can be deleted too.
+    #[allow(dead_code)]
+    pub fn uninstall_to_end(&self, args: &str) -> i32 {
+        self.uninstall_copy(args, None).0
+    }
+
+    /// The same while a file of the install is open and cannot be deleted. It is closed `hold` after
+    /// the start, or at the end of the uninstall (`None`). Also gives whether it was open to the end.
+    #[allow(dead_code)]
+    pub fn uninstall_with_open_file(&self, args: &str, file: &str, hold: Option<Duration>) -> (i32, bool) {
+        self.uninstall_copy(args, Some((file, hold.unwrap_or(UNINSTALL_LIMIT))))
+    }
+
+    fn uninstall_copy(&self, args: &str, open: Option<(&str, Duration)>) -> (i32, bool) {
+        self.assert_test_identity();
+        let dir = self.install_dir();
+        let exe = self.root.join(format!("temp/uninstall-{}.exe", unique()));
+        fs::copy(dir.join("uninstall.exe"), &exe).expect("the installed uninstaller");
+        // The script itself holds the file, so it cannot stay open after the script. `clean` finds
+        // a script that hangs by the test root in it.
+        let (open, hold) = match open {
+            Some((file, hold)) => {
+                let file = q(&win(&dir.join(file)));
+                (format!("$open = [IO.File]::Open({file}, 'Open', 'Read', 'Read'); "), hold)
+            }
+            None => ("$open = $null; ".to_string(), Duration::ZERO),
+        };
+        let script = format!(
+            "$ErrorActionPreference = 'Stop'; {}{open}\
+             $p = Start-Process -FilePath {} -ArgumentList {} -PassThru; $null = $p.Handle; \
+             $ended = $p.WaitForExit({}); if ($open) {{ $open.Close() }}; \
+             if (-not $p.WaitForExit({})) {{ $p.Kill(); throw 'still running' }}; \
+             [string]$p.ExitCode + '|' + $ended",
+            self.own_temp(),
+            q(&win(&exe)),
+            q(&format!("/S {args} _?={}", win(&dir))),
+            hold.as_millis(),
+            UNINSTALL_LIMIT.as_millis(),
+        );
+        let out = try_ps(&script, 2 * UNINSTALL_LIMIT + PS_LIMIT).unwrap_or_else(|e| panic!("uninstall {args}: {e}"));
+        assert!(out.ok, "uninstall {args}:\n{}", out.text);
+        let (code, ended) = out.text.trim().split_once('|').expect("code|ended");
+        (code.parse().unwrap(), ended == "True")
     }
 
     /// Starts the installed app; gives its pid. The PowerShell that starts it stays until the app

@@ -92,6 +92,26 @@ VIAddVersionKey "LegalCopyright" ""
   ${Loop}
 !macroend
 
+; Deletes a file (command "Delete") or a folder ("RMDir /r") of the program, trying for 10 seconds:
+; a file can stay locked for a moment after its process ended. Stops the uninstall if it fails.
+; Looks at whether the path is gone, not at the error flag: it may have been missing all along.
+!macro DeleteOrStop command path what
+  StrCpy $R0 0
+  ${Do}
+    ${command} "${path}"
+    ${IfNot} ${FileExists} "${path}"
+      ${ExitDo}
+    ${EndIf}
+    IntOp $R0 $R0 + 1
+    ${If} $R0 >= 20
+      DetailPrint "解除安裝失敗：刪不掉 ${what}，可能還在使用中"
+      SetErrorLevel 2
+      Abort "解除安裝失敗：刪不掉 ${what}，可能還在使用中"
+    ${EndIf}
+    Sleep 500
+  ${Loop}
+!macroend
+
 Var IsUpdate
 
 Section "${NAME}" SecApp
@@ -192,11 +212,13 @@ Section "un.${NAME}" UnApp
   SectionIn RO
   !insertmacro StopApp
   SetOutPath "$TEMP"
-  Delete "$INSTDIR\${APP_EXE}"
+  ; What can be in use goes first. uninstall.exe, the uninstall key and the app data (the next
+  ; section) are only deleted after it, so a stopped uninstall can be run again.
+  !insertmacro DeleteOrStop "Delete" "$INSTDIR\${APP_EXE}" "${APP_EXE}"
+  !insertmacro DeleteOrStop "RMDir /r" "$INSTDIR\llama" "llama.cpp"
+  !insertmacro DeleteOrStop "RMDir /r" "$INSTDIR\llama.new" "llama.cpp"
+  !insertmacro DeleteOrStop "RMDir /r" "$INSTDIR\llama.old" "llama.cpp"
   Delete "$INSTDIR\uninstall.exe"
-  RMDir /r "$INSTDIR\llama"
-  RMDir /r "$INSTDIR\llama.new"
-  RMDir /r "$INSTDIR\llama.old"
   RMDir "$INSTDIR"
   Delete "$SMPROGRAMS\${NAME}.lnk"
   Delete "$DESKTOP\${NAME}.lnk"

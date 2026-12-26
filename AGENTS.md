@@ -79,7 +79,7 @@ Windows 的 socket 是 named pipe：`\\.\pipe\eql-dps`。只要看畫面長怎�
 在 Windows 上跑根目錄的 `rebuild.ps1`：下載並核對 llama.cpp 和 NSIS、release 編譯、安裝、重開。`-BuildOnly` 只編出 `target\installer\*-setup.exe`；`-Chat on|off|keep` 改聊天翻譯的選擇，預設沿用。
 
 - `installer/bundle.json`：產品名稱、設定目錄的 id，以及兩個下載檔的網址和 sha256（換版本時一起改）。id 要和 `app/src/settings.rs` 的 `FOLDER` 一樣（有測試核對）。`rebuild.ps1` 和 `eql-dps.nsi` 不要寫死名稱和 id，測試靠它換成假的產品。
-- `installer/eql-dps.nsi`：和舊的 Tauri 版用同一個名稱、資料夾和解除安裝登錄機碼，所以直接裝在它上面。上次有沒有選聊天翻譯，看安裝目錄有沒有 `llama\llama-server.exe`。安裝和更新都不刪設定與模型，只有解除安裝勾了「刪除 app 資料」（安靜模式用 `/DATA=1`）才刪。
+- `installer/eql-dps.nsi`：和舊的 Tauri 版用同一個名稱、資料夾和解除安裝登錄機碼，所以直接裝在它上面。上次有沒有選聊天翻譯，看安裝目錄有沒有 `llama\llama-server.exe`。安裝和更新都不刪設定與模型，只有解除安裝勾了「刪除 app 資料」（安靜模式用 `/DATA=1`）才刪。解除安裝先刪 exe 和 llama，重試約 10 秒仍刪不掉就中止（結束碼 2），留著 `uninstall.exe`、登錄機碼和 app 資料，可以再跑一次。
 - 正在跑的 app 由安裝檔關掉，只關安裝目錄裡的，用 `cargo run` 開的不受影響。
 - 含中文的 `rebuild.ps1` 要保留 UTF-8 BOM，不然 Windows PowerShell 會讀錯。
 
