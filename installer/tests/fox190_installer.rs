@@ -127,7 +127,7 @@ fn build_only_leaves_the_running_app_and_its_install_alone_fox190_ac4() {
     assert_eq!(lab.setups().len(), 1, "one installer: {:?}", lab.setups());
     assert_eq!(tree(&lab.unpacked_llama()), llama(1));
     assert!(lab.cargo_args().contains("--release"), "cargo got: {}", lab.cargo_args());
-    assert_eq!(lab.app_pids(), [pid], "the running app");
+    lab.check_app_running(pid).unwrap_or_else(|e| panic!("{e}"));
     assert!(tree(&lab.install_dir()) == files, "the install folder changed");
     assert_eq!(lab.uninstall_key(), entry);
 }

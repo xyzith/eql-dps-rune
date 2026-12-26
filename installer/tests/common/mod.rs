@@ -21,6 +21,16 @@ const UNINSTALL: &str = r"HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninst
 /// Tauri's own key; the new installer does not write it.
 const TAURI: &str = r"HKCU:\Software\eql";
 
+/// The most one helper script may take.
+pub const PS_LIMIT: Duration = Duration::from_secs(60);
+/// The most one `rebuild.ps1` may take.
+pub const REBUILD_LIMIT: Duration = Duration::from_secs(240);
+/// The most `Lab::start_app` waits for the app to run.
+pub const START_LIMIT: Duration = Duration::from_secs(10);
+/// How long a fake app runs when nothing closes it: longer than any test can take after starting it,
+/// but not for ever, in case the test run is killed before its cleanup.
+pub const APP_LIFE: Duration = Duration::from_secs(60 * 60);
+
 static NEXT: AtomicU32 = AtomicU32::new(1);
 
 pub fn unique() -> String {
@@ -89,7 +99,7 @@ fn try_ps(script: &str, limit: Duration) -> Result<Out, String> {
 /// Runs a helper script that must succeed; gives back its output.
 pub fn ps(script: &str) -> String {
     let script = format!("$ErrorActionPreference = 'Stop'; {script}");
-    let out = try_ps(&script, Duration::from_secs(60)).unwrap_or_else(|e| panic!("{e}"));
+    let out = try_ps(&script, PS_LIMIT).unwrap_or_else(|e| panic!("{e}"));
     assert!(out.ok, "PowerShell failed: {script}\n{}", out.text);
     out.text.trim().to_string()
 }
@@ -157,7 +167,7 @@ fn sha256(path: &Path) -> String {
 // ---- Fake programs ----
 
 pub struct Fakes {
-    /// Two windowless apps that run for five minutes, told apart by their bytes.
+    /// Two windowless apps that run for `APP_LIFE`, told apart by their bytes.
     pub old_app: Vec<u8>,
     pub new_app: Vec<u8>,
     /// Does nothing: the old version's uninstaller.
@@ -186,7 +196,7 @@ pub fn fakes() -> &'static Fakes {
             ));
             fs::read(&exe).unwrap_or_else(|e| panic!("no fake exe {exe:?}: {e}"))
         };
-        let run = "System.Threading.Thread.Sleep(300000);";
+        let run = &format!("System.Threading.Thread.Sleep({});", APP_LIFE.as_millis());
         Fakes { old_app: build("OldApp", run), new_app: build("NewApp", run), noop: build("Noop", "") }
     })
 }
@@ -510,7 +520,7 @@ impl Lab {
             q(&win(Path::new(POWERSHELL))),
             q(&win(&self.root.join("rebuild.ps1"))),
         );
-        try_ps(&script, Duration::from_secs(240)).unwrap_or_else(|e| panic!("rebuild.ps1 {args}: {e}"))
+        try_ps(&script, REBUILD_LIMIT).unwrap_or_else(|e| panic!("rebuild.ps1 {args}: {e}"))
     }
 
     pub fn rebuild_ok(&self, args: &str) {
@@ -557,7 +567,7 @@ impl Lab {
         self.assert_test_identity();
         let exe = self.install_dir().join("eql-dps.exe");
         let pid = ps(&format!("(Start-Process -FilePath {} -PassThru).Id", q(&win(&exe)))).parse().unwrap();
-        wait_until("the app to start", Duration::from_secs(10), || self.app_pids() == [pid]);
+        wait_until("the app to start", START_LIMIT, || self.check_app_running(pid).is_ok());
         pid
     }
 
@@ -566,6 +576,25 @@ impl Lab {
         let exe = win(&self.install_dir().join("eql-dps.exe"));
         let all = processes_in(&self.install_dir());
         all.into_iter().filter(|(_, path)| path.eq_ignore_ascii_case(&exe)).map(|(pid, _)| pid).collect()
+    }
+
+    /// Whether the app with this pid still runs, and no other from the install folder.
+    /// Windows sometimes does not give the path of a running process, so no path is not taken for
+    /// "not running"; another path means that the pid went to another program.
+    pub fn check_app_running(&self, pid: u32) -> Result<(), String> {
+        let found = ps(&format!(
+            "$exe = {}; $p = Get-Process -Id {pid} -ErrorAction SilentlyContinue; \
+             $exited = $false; try {{ $exited = $p.HasExited }} catch {{ }}; \
+             if (-not $p -or $exited -or $p.ProcessName -ne 'eql-dps' -or ($p.Path -and $p.Path -ne $exe)) {{ 'ended'; exit 0 }}; \
+             Get-Process eql-dps -ErrorAction SilentlyContinue | Where-Object {{ $_.Id -ne {pid} -and $_.Path -eq $exe }} \
+             | ForEach-Object {{ $_.Id }}",
+            q(&win(&self.install_dir().join("eql-dps.exe")))
+        ));
+        match found.as_str() {
+            "" => Ok(()),
+            "ended" => Err(format!("the app with pid {pid}: 行程已結束")),
+            others => Err(format!("the app with pid {pid} runs, but so do others: {others}")),
+        }
     }
 
     /// Settings, a downloaded model and the old version's browser data, as an earlier run left them.
