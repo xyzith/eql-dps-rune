@@ -637,13 +637,46 @@ impl Lab {
         )
     }
 
+    /// Updates while the installed exe is open, so it can be read and run but not written. `app` is
+    /// the installed app's pid: the installer closes it right before it writes the exe, so its end
+    /// is the moment to count from. The exe is closed `hold` after it, or only after the update
+    /// (`None`). Also gives how long the installer went on after the app's end.
+    #[allow(dead_code)]
+    pub fn rebuild_with_exe_in_use(&self, app: u32, hold: Option<Duration>) -> (Out, Duration) {
+        let exe = q(&win(&self.install_dir().join("eql-dps.exe")));
+        let took = self.root.join(format!("took-{}.txt", unique()));
+        let close = hold.map(|hold| format!("Start-Sleep -Milliseconds {}; $open.Close(); ", hold.as_millis()));
+        let before = format!(
+            // As the message is Chinese and the console may have another code page.
+            "[Console]::OutputEncoding = New-Object Text.UTF8Encoding $false; \
+             $open = [IO.File]::Open({exe}, 'Open', 'Read', 'Read'); \
+             $app = [Diagnostics.Process]::GetProcessById({app}); $null = $app.Handle; \
+             $watch = [PowerShell]::Create().AddScript({{ param($open, $app, $setup, $took) \
+             while (-not ($p = Get-Process -Name $setup -ErrorAction SilentlyContinue)) {{ Start-Sleep -Milliseconds 50 }}; \
+             $null = $p.Handle; $app.WaitForExit(); {}$p.WaitForExit(); \
+             [IO.File]::WriteAllText($took, [string][int]($p.ExitTime - $app.ExitTime).TotalMilliseconds) \
+             }}).AddArgument($open).AddArgument($app).AddArgument({}).AddArgument({}); \
+             $watching = $watch.BeginInvoke(); ",
+            close.unwrap_or_default(),
+            q(&format!("{}_*-setup", self.name)),
+            q(&win(&took)),
+        );
+        let out = self.rebuild_between(&before, "", "[void]$watching.AsyncWaitHandle.WaitOne(10000); $open.Close(); ");
+        let took = read_number(&took).unwrap_or_else(|| panic!("the installer was not seen to run:\n{}", out.text));
+        (out, Duration::from_millis(took.try_into().expect("the installer ended before the app")))
+    }
+
     fn rebuild_after(&self, before: &str, args: &str) -> Out {
+        self.rebuild_between(before, args, "")
+    }
+
+    fn rebuild_between(&self, before: &str, args: &str, after: &str) -> Out {
         self.assert_test_identity();
         // Exit codes are cut to 8 bits on the way to Linux, so only 0 or 1 leaves.
         let script = format!(
             "$ErrorActionPreference = 'Stop'; {}{before}$env:Path = {} + ';' + $env:Path; \
-             & {} -NoProfile -ExecutionPolicy Bypass -File {} {args}; \
-             if ($LASTEXITCODE -ne 0) {{ exit 1 }}; exit 0",
+             & {} -NoProfile -ExecutionPolicy Bypass -File {} {args}; $code = $LASTEXITCODE; \
+             {after}if ($code -ne 0) {{ exit 1 }}; exit 0",
             self.own_temp(),
             q(&win(&self.root.join("stub"))),
             q(&win(Path::new(POWERSHELL))),

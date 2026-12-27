@@ -95,10 +95,14 @@ if ($BuildOnly) { exit 0 }
 Write-Host "安裝（聊天翻譯：$Chat）"
 # The installer closes the running app itself.
 $setupArgs = @("/S") + $(switch ($Chat) { "on" { "/CHAT=1" } "off" { "/CHAT=0" } })
-$install = Start-Process -FilePath $setup -ArgumentList $setupArgs -PassThru
+# Where the installer writes why it stopped; it shows nothing itself when it runs silently.
+$reason = Join-Path $Out "setup-error.txt"
+$install = Start-Process -FilePath $setup -ArgumentList $setupArgs -RedirectStandardOutput $reason -PassThru
 $null = $install.Handle # without this ExitCode stays empty
 if (-not $install.WaitForExit(180000)) { throw "安裝超過 3 分鐘" }
-if ($install.ExitCode -ne 0) { throw "安裝失敗，結束碼 $($install.ExitCode)" }
+if ($install.ExitCode -ne 0) {
+    throw "安裝失敗，結束碼 $($install.ExitCode)：$(Get-Content -LiteralPath $reason -Raw -Encoding Unicode)"
+}
 
 $key = "HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\$($Bundle.name)"
 $app = Join-Path (Get-ItemProperty $key).InstallLocation "eql-dps.exe"

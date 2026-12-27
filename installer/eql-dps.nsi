@@ -65,12 +65,37 @@ VIAddVersionKey "LegalCopyright" ""
 !macroend
 
 ; NSIS skips a file it cannot write when it runs silently, so every copy is checked.
+; A silent install shows nothing, so the reason also goes to standard output (UTF-16) for rebuild.ps1.
 !macro StopOnError what
   ${If} ${Errors}
     DetailPrint "安裝失敗：${what}"
+    System::Call 'kernel32::GetStdHandle(i -11) p .r0'
+    FileWriteUTF16LE $0 "${what}"
     SetErrorLevel 2
     Abort "安裝失敗：${what}"
   ${EndIf}
+!macroend
+
+; Writes a file, trying for 10 seconds: an exe can stay locked for a moment after its process ended.
+; "try" sets the error flag instead of asking the user. The flag is still set if the last try fails,
+; and the old file is then unchanged.
+!macro WriteFile from name
+  StrCpy $R0 0
+  SetOverwrite try
+  ${Do}
+    ClearErrors
+    File "/oname=${name}" "${from}"
+    ${IfNot} ${Errors}
+      ${ExitDo}
+    ${EndIf}
+    IntOp $R0 $R0 + 1
+    ${If} $R0 >= 20
+      SetErrors
+      ${ExitDo}
+    ${EndIf}
+    Sleep 500
+  ${Loop}
+  SetOverwrite on
 !macroend
 
 ; Renames a folder, trying for 10 seconds: an antivirus often has just unpacked files open for a
@@ -125,8 +150,7 @@ Section "${NAME}" SecApp
   !insertmacro StopApp
 
   SetOutPath "$INSTDIR"
-  ClearErrors
-  File "/oname=${APP_EXE}" "${EXE}"
+  !insertmacro WriteFile "${EXE}" "${APP_EXE}"
   !insertmacro StopOnError "寫不進 ${APP_EXE}"
   WriteUninstaller "$INSTDIR\uninstall.exe"
   !insertmacro StopOnError "寫不進 uninstall.exe"

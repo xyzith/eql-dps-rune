@@ -88,6 +88,7 @@ Windows 的 socket 是 named pipe：`\\.\pipe\eql-dps`。只要看畫面長怎�
 - 授權文字：根目錄的 `LICENSE`（本專案，MIT）和 `installer/licenses/` 的檔案都會裝到安裝目錄的 `licenses\`，解除安裝時一起刪。llama.cpp 的壓縮檔沒有它自己的 LICENSE，換版本時從那個 tag 複製成 `llama.cpp-LICENSE.txt`。
 - 主程式不需要另外裝 Visual C++ runtime；llama.cpp 需要，缺 DLL 時聊天欄會說要裝哪個。
 - 正在跑的 app 由安裝檔關掉，只關安裝目錄裡的，用 `cargo run` 開的不受影響。
+- `eql-dps.exe` 被鎖住時，安裝檔重試約 10 秒，仍寫不進就中止（結束碼 2），舊的 exe 不變。中止的原因會寫到標準輸出（UTF-16），`rebuild.ps1` 靠它說明為什麼失敗，因為 `/S` 安裝時不顯示任何訊息。
 - 含中文的 `rebuild.ps1` 要保留 UTF-8 BOM，不然 Windows PowerShell 會讀錯。
 
 `installer/tests/` 從 WSL 叫 Windows 真的編、真的裝，用測試專用的產品名稱，結束後清掉，不碰已經裝好的 EQL DPS。沒有 Windows 的機器（例如 Agent）上會標成略過。
@@ -113,6 +114,6 @@ Windows 專用的程式可以在 Linux 上做型別檢查：`rustup target add x
 
 ## Quick Brown Fox 工單
 
-- `.fox/test-unit` 跑整個 workspace 的 `cargo test`；`.fox/test-e2e` 只跑整合測試檔（`crates/*/tests/*.rs`、`plugins/*/tests/*.rs`、`app/tests/*.rs`、`installer/tests/*.rs`）。兩支都經過 `.fox/cargo-tap` 轉成 TAP。
+- `.fox/test-unit` 跑整個 workspace 的 `cargo test`，但排除 `eql-installer`，安裝檔測試只在 `test-e2e` 跑；`.fox/test-e2e` 只跑整合測試檔（`crates/*/tests/*.rs`、`plugins/*/tests/*.rs`、`app/tests/*.rs`、`installer/tests/*.rs`），其中 `installer/tests/` 一次只跑一個測試（`--test-threads=1`），因為它們都在同一個 Windows 上編譯、安裝和關 app。兩支都經過 `.fox/cargo-tap` 轉成 TAP。
 - 工單的驗收標準寫在測試函式名稱裡，用 `fox<N>_ac<M>`（例如 `fn toggle_persists_fox42_ac1()`），`cargo-tap` 會把它轉成 `[FOX-42 AC1]`。
 - 新的 e2e 測試一律開新檔 `fox<N>_<主題>.rs`，放在它測的那個 crate 的 `tests/`：畫面放 `app/tests/`，戰鬥放 `crates/eql-core/tests/`，讀檔放 `crates/eql-log/tests/`，聊天放 `plugins/eql-chat/tests/`，安裝檔和要量 Windows 真視窗的放 `installer/tests/`。不要加進已經有的測試檔。不需要畫面的測試不要放 `app/`，免得要先編 Rune。

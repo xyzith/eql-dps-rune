@@ -1,10 +1,11 @@
 #!/usr/bin/env bash
 # Unit tests (TAP), run by the runner for `fox-runner ticket test unit`:
-# the whole root workspace (`cargo test`), turned into TAP by cargo-tap.
+# the root workspace (`cargo test`), turned into TAP by cargo-tap. Without eql-installer: its tests
+# install on Windows, and only test-e2e runs them.
 set -uo pipefail
 cd "$(dirname "$0")/.."
 [[ -f $HOME/.cargo/env ]] && . "$HOME/.cargo/env"
-out=$(cargo test --workspace --no-fail-fast 2>&1)
+out=$(cargo test --workspace --exclude eql-installer --no-fail-fast 2>&1)
 code=$?
 python3 .fox/cargo-tap <<<"$out"
 tap=$?

@@ -6,6 +6,8 @@
 # A ticket's new e2e tests go in a new file there. Name a test after the
 # criterion it proves with `fox<N>_ac<M>` in the function name
 # (`fn toggle_persists_fox42_ac1()`); cargo-tap shows it as `[FOX-42 AC1]`.
+# The files in installer/tests/ run one test at a time: they build, install and close apps on the
+# same Windows.
 # File arguments (relative to the repo root) run only those files.
 set -uo pipefail
 cd "$(dirname "$0")/.."
@@ -42,7 +44,9 @@ code=0
 for f in "${pick[@]}"; do
 	dir=${f%/tests/*}
 	pkg=$(sed -n 's/^name *= *"\(.*\)"/\1/p' "$dir/Cargo.toml" | head -1)
-	one=$(cargo test --no-fail-fast -p "$pkg" --test "$(basename "$f" .rs)" 2>&1) || code=$?
+	limit=()
+	[[ $dir == installer ]] && limit=(-- --test-threads=1)
+	one=$(cargo test --no-fail-fast -p "$pkg" --test "$(basename "$f" .rs)" "${limit[@]}" 2>&1) || code=$?
 	out+=$one$'\n'
 done
 python3 .fox/cargo-tap <<<"$out"
