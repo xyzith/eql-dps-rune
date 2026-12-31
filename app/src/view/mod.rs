@@ -24,9 +24,10 @@ pub fn window(state: &State, cx: &mut Cx<State>) -> El {
     // First: every size read from `cx` below is in the zoomed view's points.
     cx.zoom(state.look.scale());
     let k = Kit::neutral(true);
+    let maximized = cx.is_maximized();
     // Dropdowns and drawer, drawn over everything else.
     let mut layer = Vec::new();
-    let status = status::bar(state, &k, &mut layer);
+    let status = status::bar(state, &k, maximized, &mut layer);
     let columns = columns(state, &k, cx.window_width(), &mut layer);
     map::drawer(state, &k, cx, &mut layer);
     let mut root = col()
@@ -36,8 +37,11 @@ pub fn window(state: &State, cx: &mut Cx<State>) -> El {
         .fill(k.c.bg_base.alpha(state.look.background()))
         .child(status)
         .child(columns)
-        .children(layer)
-        .children(resize_strips());
+        .children(layer);
+    // A maximized window has no edge to drag.
+    if !maximized {
+        root = root.children(resize_strips());
+    }
     parts::outline(&mut root);
     root
 }

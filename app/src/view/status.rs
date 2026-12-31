@@ -7,9 +7,9 @@ use super::parts::{self, clock, label, number, PAD};
 use crate::settings::{OPACITY_MAX, OPACITY_MIN, ZOOM_DEFAULT, ZOOM_MAX, ZOOM_MIN, ZOOM_STEP};
 use crate::state::{file_name, State, AUTO};
 
-pub fn bar(state: &State, k: &Kit, layer: &mut Vec<El>) -> El {
+pub fn bar(state: &State, k: &Kit, maximized: bool, layer: &mut Vec<El>) -> El {
     // Clicks that pass through the window cannot press a control, so none are shown.
-    let controls = (!state.click_through.is_on()).then(|| (controls(state, k, layer), window_buttons(k)));
+    let controls = (!state.click_through.is_on()).then(|| (controls(state, k, layer), window_buttons(k, maximized)));
     let (controls, window_buttons) = controls.unzip();
     row()
         .key("status")
@@ -20,20 +20,22 @@ pub fn bar(state: &State, k: &Kit, layer: &mut Vec<El>) -> El {
         .gap(12.0)
         .border_sides([0.0, 0.0, 1.0, 0.0], k.c.border_muted)
         // There is no title bar: the blank parts move the window. Only that, no zoom on a double
-        // press: nothing on screen would say how to undo it.
+        // press: the maximize button is for that.
         .window_drag_only()
         .child(col().grow(1.0).min_w(0.0).gap(6.0).child(following(state, k)).children(controls))
         .children(window_buttons)
 }
 
-/// What a title bar would have at its right end.
-fn window_buttons(k: &Kit) -> El {
+/// What a title bar would have at its right end. `maximized` is what the system says the window is.
+fn window_buttons(k: &Kit, maximized: bool) -> El {
     let button = |sign: &str, name: &str| {
         Button::new(sign).variant(ButtonVariant::Ghost).control_size(ControlSize::Regular).help(name)
     };
+    let (sign, name) = if maximized { ("❐", "還原") } else { ("□", "最大化") };
     row()
         .gap(4.0)
         .child(button("—", "縮到最小").on_press(|_: &mut State, tx: &mut Tx| tx.minimize()).build(k).label("縮到最小").key("minimize"))
+        .child(button(sign, name).on_press(|_: &mut State, tx: &mut Tx| tx.toggle_maximized()).build(k).label(name).key("maximize"))
         .child(button("✕", "關閉").on_press(|_: &mut State, tx: &mut Tx| tx.close_window()).build(k).label("關閉").key("close"))
 }
 

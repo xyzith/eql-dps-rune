@@ -18,7 +18,7 @@ EverQuest Legends 的傷害統計（Rune 視窗 + Rust 核心）。只出 Window
   - `chat.rs`：聊天欄的啟用條件、翻譯執行緒，以及開關 llama-server。`Chat` 的鎖只短暫拿著，模型在跑或在讀 log 時不拿；畫面用 `try_lock`，拿不到就先留著舊的。exe 旁沒有 `llama\llama-server.exe`、設定目錄也沒有 `chat-engine.txt` 時，沒有聊天欄，也不解析聊天。llama-server 連續 3 次起不來，或下載的模型 hash 不對（壞檔會刪掉），就停下來並在聊天欄說明，改了 `chat-engine.txt` 或重開 app 才再試。
   - `tray.rs`：系統匣圖示和「穿透」（滑鼠穿透到遊戲）的狀態，狀態列的按鈕、系統匣和視窗都跟著它。穿透開啟後視窗收不到點擊，只能從系統匣關掉；系統匣建不起來時不能打開。每次開 app 都是關的，不存檔。
   - `state.rs`：畫面的狀態和所有操作，每秒更新一次。選取規則在 `picks.rs`，欄寬在 `columns.rs`。
-  - `view/`：只負責畫，一欄一個檔。`window()` 一開始用 `Cx::zoom` 設定整個畫面的大小，之後 view 和測試裡的座標、寬度都是縮放後的點（預設 120% 時，1320 寬的視窗是 1100）。視窗沒有標題列：`status.rs` 的狀態列空白處拖動視窗、右端是縮到最小和關閉，`mod.rs` 的 `resize_strips` 是四邊四角的縮放範圍。穿透開啟時狀態列不畫控制項，還留著的按鈕和輸入框不畫底色（`parts::bare`）。所有文字的黑邊由 `window()` 最後的 `parts::outline` 一次加上，各欄不用自己加；輸入框的提示字 Rune 不會描邊，所以用 `chat.rs` 的 `hint`，不用 `placeholder`。
+  - `view/`：只負責畫，一欄一個檔。`window()` 一開始用 `Cx::zoom` 設定整個畫面的大小，之後 view 和測試裡的座標、寬度都是縮放後的點（預設 120% 時，1320 寬的視窗是 1100）。視窗沒有標題列：`status.rs` 的狀態列空白處拖動視窗、右端是縮到最小、最大化（最大化時換成還原，跟著 `Cx::is_maximized`）和關閉，`mod.rs` 的 `resize_strips` 是四邊四角的縮放範圍，最大化時沒有。穿透開啟時狀態列不畫控制項，還留著的按鈕和輸入框不畫底色（`parts::bare`）。所有文字的黑邊由 `window()` 最後的 `parts::outline` 一次加上，各欄不用自己加；輸入框的提示字 Rune 不會描邊，所以用 `chat.rs` 的 `hint`，不用 `placeholder`。
   - `settings.rs`：設定檔。
   - 圖示：`assets/icon.png` 是原圖，1024×1024、透明底：劍旁的光暈是半透明，四個角完全透明。改了它就跑 `python3 app/assets/make-ico.py`（要 Pillow），把 `icon.ico` 一起 commit。`build.rs` 把 `icon.ico` 放進 Windows 的 exe（自己寫 `.res`，不需要資源編譯器），視窗、捷徑和安裝檔都用這一個；系統匣也是，`tray.rs` 的 `icon()` 把 `icon.ico` 裡每一張 bitmap（16 到 128 px）交給系統匣，Windows 依顯示縮放挑。
 - `installer`：Windows 安裝檔的 NSIS 腳本和設定；同名的 Rust 套件沒有程式，只用來跑它的測試。

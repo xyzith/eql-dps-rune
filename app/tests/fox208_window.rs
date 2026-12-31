@@ -13,7 +13,7 @@ use rune::{PaintCommand, ResizeEdge, Shell, TitlebarAction};
 /// The window `Bench::open` makes, in the points of the view at its default 120%.
 const SIZE: (f32, f32) = (1100.0, 720.0);
 /// Everything in the status bar that does something when pressed.
-const PRESSABLE: [&str; 11] = [
+const PRESSABLE: [&str; 12] = [
     "map-button",
     "toggle-fights",
     "toggle-lists",
@@ -24,6 +24,7 @@ const PRESSABLE: [&str; 11] = [
     "open-log",
     "click-through",
     "minimize",
+    "maximize",
     "close",
 ];
 
