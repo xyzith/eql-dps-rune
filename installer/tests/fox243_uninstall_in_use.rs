@@ -49,7 +49,7 @@ fn left(lab: &Lab) -> Vec<&'static str> {
 }
 
 #[test]
-#[cfg_attr(not(windows_reachable), ignore = "needs WSL on Windows")]
+#[cfg_attr(not(windows_reachable), ignore = "needs Windows through WSL: run .fox/test-e2e installer/tests/fox243_uninstall_in_use.rs in a normal WSL terminal, outside the sandbox")]
 fn an_exe_in_use_stops_the_uninstall_and_keeps_everything_fox243_ac1() {
     let (lab, data) = installed();
 
@@ -61,7 +61,7 @@ fn an_exe_in_use_stops_the_uninstall_and_keeps_everything_fox243_ac1() {
 }
 
 #[test]
-#[cfg_attr(not(windows_reachable), ignore = "needs WSL on Windows")]
+#[cfg_attr(not(windows_reachable), ignore = "needs Windows through WSL: run .fox/test-e2e installer/tests/fox243_uninstall_in_use.rs in a normal WSL terminal, outside the sandbox")]
 fn a_stopped_uninstall_can_be_run_again_fox243_ac2() {
     let (lab, data) = installed();
     lab.uninstall_with_open_file("/DATA=1", "eql-dps.exe", None);
@@ -74,7 +74,7 @@ fn a_stopped_uninstall_can_be_run_again_fox243_ac2() {
 }
 
 #[test]
-#[cfg_attr(not(windows_reachable), ignore = "needs WSL on Windows")]
+#[cfg_attr(not(windows_reachable), ignore = "needs Windows through WSL: run .fox/test-e2e installer/tests/fox243_uninstall_in_use.rs in a normal WSL terminal, outside the sandbox")]
 fn an_exe_in_use_for_3_seconds_is_waited_for_fox243_ac3() {
     let (lab, _) = installed();
 
@@ -86,7 +86,7 @@ fn an_exe_in_use_for_3_seconds_is_waited_for_fox243_ac3() {
 }
 
 #[test]
-#[cfg_attr(not(windows_reachable), ignore = "needs WSL on Windows")]
+#[cfg_attr(not(windows_reachable), ignore = "needs Windows through WSL: run .fox/test-e2e installer/tests/fox243_uninstall_in_use.rs in a normal WSL terminal, outside the sandbox")]
 fn a_llama_file_in_use_stops_the_uninstall_until_it_is_closed_fox243_ac4() {
     let (lab, data) = installed();
 

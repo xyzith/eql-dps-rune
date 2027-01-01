@@ -236,7 +236,7 @@ fn assert_app_icon(what: &str, icon: &BTreeMap<u32, f64>) {
 }
 
 #[test]
-#[cfg_attr(not(windows_reachable), ignore = "needs WSL on Windows")]
+#[cfg_attr(not(windows_reachable), ignore = "needs Windows through WSL: run .fox/test-e2e installer/tests/fox202_app_icon.rs in a normal WSL terminal, outside the sandbox")]
 fn exe_has_the_app_icon_in_all_sizes_fox202_ac1() {
     let folder = Folder::new();
     let exe = folder.path().join("eql-dps.exe");
@@ -246,7 +246,7 @@ fn exe_has_the_app_icon_in_all_sizes_fox202_ac1() {
 }
 
 #[test]
-#[cfg_attr(not(windows_reachable), ignore = "needs WSL on Windows")]
+#[cfg_attr(not(windows_reachable), ignore = "needs Windows through WSL: run .fox/test-e2e installer/tests/fox202_app_icon.rs in a normal WSL terminal, outside the sandbox")]
 fn running_window_shows_the_app_icon_big_and_small_fox202_ac2() {
     let folder = Folder::new();
     let exe = folder.path().join("eql-dps.exe");
@@ -289,7 +289,7 @@ fn running_window_shows_the_app_icon_big_and_small_fox202_ac2() {
 }
 
 #[test]
-#[cfg_attr(not(windows_reachable), ignore = "needs WSL on Windows")]
+#[cfg_attr(not(windows_reachable), ignore = "needs Windows through WSL: run .fox/test-e2e installer/tests/fox202_app_icon.rs in a normal WSL terminal, outside the sandbox")]
 fn installer_and_uninstaller_have_the_app_icon_fox202_ac3() {
     let folder = Folder::new();
     // The real app: the installer may take the icon from it.

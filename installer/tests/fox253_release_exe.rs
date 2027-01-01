@@ -65,7 +65,7 @@ fn count(hay: &[u8], needle: &[u8]) -> usize {
 }
 
 #[test]
-#[cfg_attr(not(windows_reachable), ignore = "needs WSL on Windows")]
+#[cfg_attr(not(windows_reachable), ignore = "needs Windows through WSL: run .fox/test-e2e installer/tests/fox253_release_exe.rs in a normal WSL terminal, outside the sandbox")]
 fn the_exe_needs_no_vc_runtime_fox253_ac7() {
     let dlls = imported_dlls(exe());
     assert!(dlls.iter().any(|dll| dll == "kernel32.dll"), "the import table was read: {dlls:?}");
@@ -74,7 +74,7 @@ fn the_exe_needs_no_vc_runtime_fox253_ac7() {
 }
 
 #[test]
-#[cfg_attr(not(windows_reachable), ignore = "needs WSL on Windows")]
+#[cfg_attr(not(windows_reachable), ignore = "needs Windows through WSL: run .fox/test-e2e installer/tests/fox253_release_exe.rs in a normal WSL terminal, outside the sandbox")]
 fn the_exe_does_not_name_the_builders_folder_fox253_ac7() {
     let home = ps("[Console]::OutputEncoding = [Text.Encoding]::UTF8; $env:USERPROFILE");
     assert!(home.contains(r":\") && home.len() > 4, "the builder's folder: {home}");

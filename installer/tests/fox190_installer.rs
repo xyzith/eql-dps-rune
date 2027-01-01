@@ -51,7 +51,7 @@ fn assert_stopped_on_hash(lab: &Lab, args: &str) {
 }
 
 #[test]
-#[cfg_attr(not(windows_reachable), ignore = "needs WSL on Windows")]
+#[cfg_attr(not(windows_reachable), ignore = "needs Windows through WSL: run .fox/test-e2e installer/tests/fox190_installer.rs in a normal WSL terminal, outside the sandbox")]
 fn wrong_sha256_stops_before_packing_and_installing_fox190_ac1() {
     let lab = Lab::new();
     lab.break_llama_hash();
@@ -60,7 +60,7 @@ fn wrong_sha256_stops_before_packing_and_installing_fox190_ac1() {
 }
 
 #[test]
-#[cfg_attr(not(windows_reachable), ignore = "needs WSL on Windows")]
+#[cfg_attr(not(windows_reachable), ignore = "needs Windows through WSL: run .fox/test-e2e installer/tests/fox190_installer.rs in a normal WSL terminal, outside the sandbox")]
 fn wrong_sha256_leaves_no_installer_from_an_earlier_build_fox190_ac1() {
     let lab = Lab::new();
     lab.rebuild_ok("-BuildOnly");
@@ -72,7 +72,7 @@ fn wrong_sha256_leaves_no_installer_from_an_earlier_build_fox190_ac1() {
 }
 
 #[test]
-#[cfg_attr(not(windows_reachable), ignore = "needs WSL on Windows")]
+#[cfg_attr(not(windows_reachable), ignore = "needs Windows through WSL: run .fox/test-e2e installer/tests/fox190_installer.rs in a normal WSL terminal, outside the sandbox")]
 fn rebuild_updates_and_keeps_chat_model_and_settings_fox190_ac2() {
     let lab = Lab::new();
     install_then_prepare_update(&lab, "/CHAT=1");
@@ -87,7 +87,7 @@ fn rebuild_updates_and_keeps_chat_model_and_settings_fox190_ac2() {
 }
 
 #[test]
-#[cfg_attr(not(windows_reachable), ignore = "needs WSL on Windows")]
+#[cfg_attr(not(windows_reachable), ignore = "needs Windows through WSL: run .fox/test-e2e installer/tests/fox190_installer.rs in a normal WSL terminal, outside the sandbox")]
 fn silent_setup_keeps_chat_model_and_settings_fox190_ac2() {
     let lab = Lab::new();
     install_then_prepare_update(&lab, "/CHAT=1");
@@ -101,7 +101,7 @@ fn silent_setup_keeps_chat_model_and_settings_fox190_ac2() {
 }
 
 #[test]
-#[cfg_attr(not(windows_reachable), ignore = "needs WSL on Windows")]
+#[cfg_attr(not(windows_reachable), ignore = "needs Windows through WSL: run .fox/test-e2e installer/tests/fox190_installer.rs in a normal WSL terminal, outside the sandbox")]
 fn update_without_chat_stays_without_llama_server_fox190_ac3() {
     let lab = Lab::new();
     install_then_prepare_update(&lab, "/CHAT=0");
@@ -115,7 +115,7 @@ fn update_without_chat_stays_without_llama_server_fox190_ac3() {
 }
 
 #[test]
-#[cfg_attr(not(windows_reachable), ignore = "needs WSL on Windows")]
+#[cfg_attr(not(windows_reachable), ignore = "needs Windows through WSL: run .fox/test-e2e installer/tests/fox190_installer.rs in a normal WSL terminal, outside the sandbox")]
 fn build_only_leaves_the_running_app_and_its_install_alone_fox190_ac4() {
     let lab = Lab::new();
     lab.fake_tauri_install();
@@ -133,7 +133,7 @@ fn build_only_leaves_the_running_app_and_its_install_alone_fox190_ac4() {
 }
 
 #[test]
-#[cfg_attr(not(windows_reachable), ignore = "needs WSL on Windows")]
+#[cfg_attr(not(windows_reachable), ignore = "needs Windows through WSL: run .fox/test-e2e installer/tests/fox190_installer.rs in a normal WSL terminal, outside the sandbox")]
 fn replaces_the_tauri_version_and_keeps_its_data_fox190_ac5() {
     let lab = Lab::new();
     lab.fake_tauri_install();
@@ -156,7 +156,7 @@ fn replaces_the_tauri_version_and_keeps_its_data_fox190_ac5() {
 }
 
 #[test]
-#[cfg_attr(not(windows_reachable), ignore = "needs WSL on Windows")]
+#[cfg_attr(not(windows_reachable), ignore = "needs Windows through WSL: run .fox/test-e2e installer/tests/fox190_installer.rs in a normal WSL terminal, outside the sandbox")]
 fn a_llama_file_in_use_fails_the_update_and_keeps_chat_fox190_ac2() {
     let lab = Lab::new();
     install_then_prepare_update(&lab, "/CHAT=1");
@@ -174,7 +174,7 @@ fn a_llama_file_in_use_fails_the_update_and_keeps_chat_fox190_ac2() {
 }
 
 #[test]
-#[cfg_attr(not(windows_reachable), ignore = "needs WSL on Windows")]
+#[cfg_attr(not(windows_reachable), ignore = "needs Windows through WSL: run .fox/test-e2e installer/tests/fox190_installer.rs in a normal WSL terminal, outside the sandbox")]
 fn a_llama_file_open_for_a_moment_does_not_fail_the_update_fox190_ac2() {
     let lab = Lab::new();
     install_then_prepare_update(&lab, "/CHAT=1");
@@ -186,7 +186,7 @@ fn a_llama_file_open_for_a_moment_does_not_fail_the_update_fox190_ac2() {
 }
 
 #[test]
-#[cfg_attr(not(windows_reachable), ignore = "needs WSL on Windows")]
+#[cfg_attr(not(windows_reachable), ignore = "needs Windows through WSL: run .fox/test-e2e installer/tests/fox190_installer.rs in a normal WSL terminal, outside the sandbox")]
 fn chat_can_be_turned_off_without_losing_the_model() {
     let lab = Lab::new();
     lab.rebuild_ok("-Chat on");
@@ -200,7 +200,7 @@ fn chat_can_be_turned_off_without_losing_the_model() {
 }
 
 #[test]
-#[cfg_attr(not(windows_reachable), ignore = "needs WSL on Windows")]
+#[cfg_attr(not(windows_reachable), ignore = "needs Windows through WSL: run .fox/test-e2e installer/tests/fox190_installer.rs in a normal WSL terminal, outside the sandbox")]
 fn uninstall_deletes_settings_and_models_only_when_told() {
     let lab = Lab::new();
     lab.rebuild_ok("-BuildOnly");

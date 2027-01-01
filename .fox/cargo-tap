@@ -11,7 +11,7 @@ import sys
 
 lines = sys.stdin.read().splitlines()
 target = ""
-results = []  # (name, status)
+results = []  # (target, name, status, why it was ignored)
 details = {}  # name -> stdout block
 current = None
 for line in lines:
@@ -23,9 +23,9 @@ for line in lines:
     if m:
         target = "doc " + m.group(1)
         continue
-    m = re.match(r"^test (.+?) \.\.\. (ok|FAILED|ignored)\b", line)
+    m = re.match(r"^test (.+?) \.\.\. (ok|FAILED|ignored)\b(?:, (.+))?", line)
     if m:
-        results.append((target, m.group(1), m.group(2)))
+        results.append((target, m.group(1), m.group(2), m.group(3)))
         continue
     m = re.match(r"^---- (.+?) stdout ----$", line)
     if m:
@@ -50,13 +50,13 @@ def label(target, name):
 
 print("TAP version 13")
 failed = skipped = 0
-for i, (target, name, status) in enumerate(results, 1):
+for i, (target, name, status, why) in enumerate(results, 1):
     text = label(target, name)
     if status == "ok":
         print(f"ok {i} - {text}")
     elif status == "ignored":
         skipped += 1
-        print(f"ok {i} - {text} # SKIP ignored")
+        print(f"ok {i} - {text} # SKIP {why or 'ignored'}")
     else:
         failed += 1
         print(f"not ok {i} - {text}")

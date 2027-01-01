@@ -13,7 +13,8 @@ use std::time::{Duration, Instant};
 
 use serde_json::{json, Value};
 
-const POWERSHELL: &str = "/mnt/c/Windows/System32/WindowsPowerShell/v1.0/powershell.exe";
+/// The one build.rs looked for.
+const POWERSHELL: &str = env!("EQL_POWERSHELL");
 const NAME_PREFIX: &str = "EQL DPS Test ";
 const ID_PREFIX: &str = "dev.eql.dps.test-";
 const ROOT_PREFIX: &str = "eql-dps-fox190-";
@@ -70,9 +71,11 @@ fn try_ps(script: &str, limit: Duration) -> Result<Out, String> {
     assert!(!script.contains('"'), "double quotes do not survive the command line: {script}");
     let log = Path::new(env!("CARGO_TARGET_TMPDIR")).join(format!("ps-{}.log", unique()));
     let file = File::create(&log).map_err(|e| e.to_string())?;
+    // A fake one (fox375_sandbox_skip.rs) also runs where there is no /mnt/c.
+    let dir = if Path::new("/mnt/c/").exists() { "/mnt/c/" } else { "/" };
     let mut child = Command::new(POWERSHELL)
         .args(["-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-Command", script])
-        .current_dir("/mnt/c/")
+        .current_dir(dir)
         .stdin(Stdio::null())
         .stderr(file.try_clone().map_err(|e| e.to_string())?)
         .stdout(file)

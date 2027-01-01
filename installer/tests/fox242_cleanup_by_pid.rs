@@ -33,7 +33,7 @@ fn assert_cleanup_closes_hidden_app(lab: Lab, pid: u32) {
 }
 
 #[test]
-#[cfg_attr(not(windows_reachable), ignore = "needs WSL on Windows")]
+#[cfg_attr(not(windows_reachable), ignore = "needs Windows through WSL: run .fox/test-e2e installer/tests/fox242_cleanup_by_pid.rs in a normal WSL terminal, outside the sandbox")]
 fn cleanup_closes_a_started_app_whose_path_is_unreadable_fox242_ac1() {
     let lab = Lab::new();
     lab.fake_tauri_install();
@@ -43,7 +43,7 @@ fn cleanup_closes_a_started_app_whose_path_is_unreadable_fox242_ac1() {
 }
 
 #[test]
-#[cfg_attr(not(windows_reachable), ignore = "needs WSL on Windows")]
+#[cfg_attr(not(windows_reachable), ignore = "needs Windows through WSL: run .fox/test-e2e installer/tests/fox242_cleanup_by_pid.rs in a normal WSL terminal, outside the sandbox")]
 fn cleanup_leaves_an_eql_dps_from_another_folder_alone_fox242_ac2() {
     let other = Lab::new();
     other.fake_tauri_install();
@@ -57,7 +57,7 @@ fn cleanup_leaves_an_eql_dps_from_another_folder_alone_fox242_ac2() {
 }
 
 #[test]
-#[cfg_attr(not(windows_reachable), ignore = "needs WSL on Windows")]
+#[cfg_attr(not(windows_reachable), ignore = "needs Windows through WSL: run .fox/test-e2e installer/tests/fox242_cleanup_by_pid.rs in a normal WSL terminal, outside the sandbox")]
 fn cleanup_closes_a_restarted_app_whose_path_is_unreadable_fox242_ac3() {
     let lab = Lab::new();
     // Installs the app and opens it; only `app_pids` tells the lab its pid.

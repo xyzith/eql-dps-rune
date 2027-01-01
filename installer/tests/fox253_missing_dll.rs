@@ -13,7 +13,7 @@ use std::time::Duration;
 use common::{build_on_windows, fake_exe, ps, q, wait_until, win, RunFolder};
 
 #[test]
-#[cfg_attr(not(windows_reachable), ignore = "needs WSL on Windows")]
+#[cfg_attr(not(windows_reachable), ignore = "needs Windows through WSL: run .fox/test-e2e installer/tests/fox253_missing_dll.rs in a normal WSL terminal, outside the sandbox")]
 fn a_missing_dll_names_the_package_to_install_fox253_ac8() {
     let probe = build_on_windows("--example chat_probe", "", "examples/chat_probe.exe").unwrap_or_else(|e| panic!("{e}"));
     let folder = RunFolder::new("eql-dps-fox253-run-");

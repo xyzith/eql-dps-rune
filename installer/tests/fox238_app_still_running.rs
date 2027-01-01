@@ -37,7 +37,7 @@ fn end_app(lab: &Lab, pid: u32) {
 }
 
 #[test]
-#[cfg_attr(not(windows_reachable), ignore = "needs WSL on Windows")]
+#[cfg_attr(not(windows_reachable), ignore = "needs Windows through WSL: run .fox/test-e2e installer/tests/fox238_app_still_running.rs in a normal WSL terminal, outside the sandbox")]
 fn build_only_keeps_the_app_running_beside_other_installs_fox238_ac1() {
     let lab = Lab::new();
     lab.fake_tauri_install();
@@ -56,7 +56,7 @@ fn build_only_keeps_the_app_running_beside_other_installs_fox238_ac1() {
 }
 
 #[test]
-#[cfg_attr(not(windows_reachable), ignore = "needs WSL on Windows")]
+#[cfg_attr(not(windows_reachable), ignore = "needs Windows through WSL: run .fox/test-e2e installer/tests/fox238_app_still_running.rs in a normal WSL terminal, outside the sandbox")]
 fn an_ended_app_fails_the_check_with_its_exit_code_fox238_ac2() {
     let lab = Lab::new();
     lab.fake_tauri_install();
@@ -70,7 +70,7 @@ fn an_ended_app_fails_the_check_with_its_exit_code_fox238_ac2() {
 }
 
 #[test]
-#[cfg_attr(not(windows_reachable), ignore = "needs WSL on Windows")]
+#[cfg_attr(not(windows_reachable), ignore = "needs Windows through WSL: run .fox/test-e2e installer/tests/fox238_app_still_running.rs in a normal WSL terminal, outside the sandbox")]
 fn a_live_app_missing_from_the_list_is_not_called_ended_fox238_ac2() {
     let (lab, other) = (Lab::new(), Lab::new());
     other.fake_tauri_install();
@@ -84,7 +84,7 @@ fn a_live_app_missing_from_the_list_is_not_called_ended_fox238_ac2() {
 }
 
 #[test]
-#[cfg_attr(not(windows_reachable), ignore = "needs WSL on Windows")]
+#[cfg_attr(not(windows_reachable), ignore = "needs Windows through WSL: run .fox/test-e2e installer/tests/fox238_app_still_running.rs in a normal WSL terminal, outside the sandbox")]
 fn an_installer_that_lost_its_folder_closes_no_app_fox238_ac1() {
     let (lab, other) = (Lab::new(), Lab::new());
     other.fake_tauri_install();

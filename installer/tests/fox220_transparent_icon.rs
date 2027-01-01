@@ -277,7 +277,7 @@ fn assert_transparent_app_icon(what: &str, icon: &BTreeMap<u32, Look>) {
 }
 
 #[test]
-#[cfg_attr(not(windows_reachable), ignore = "needs WSL on Windows")]
+#[cfg_attr(not(windows_reachable), ignore = "needs Windows through WSL: run .fox/test-e2e installer/tests/fox220_transparent_icon.rs in a normal WSL terminal, outside the sandbox")]
 fn exe_has_the_transparent_app_icon_in_all_sizes_fox220_ac4() {
     let folder = Folder::new();
     let exe = folder.path().join("eql-dps.exe");
@@ -287,7 +287,7 @@ fn exe_has_the_transparent_app_icon_in_all_sizes_fox220_ac4() {
 }
 
 #[test]
-#[cfg_attr(not(windows_reachable), ignore = "needs WSL on Windows")]
+#[cfg_attr(not(windows_reachable), ignore = "needs Windows through WSL: run .fox/test-e2e installer/tests/fox220_transparent_icon.rs in a normal WSL terminal, outside the sandbox")]
 fn running_window_shows_the_transparent_app_icon_big_and_small_fox220_ac5() {
     let folder = Folder::new();
     let exe = folder.path().join("eql-dps.exe");
@@ -332,7 +332,7 @@ fn running_window_shows_the_transparent_app_icon_big_and_small_fox220_ac5() {
 }
 
 #[test]
-#[cfg_attr(not(windows_reachable), ignore = "needs WSL on Windows")]
+#[cfg_attr(not(windows_reachable), ignore = "needs Windows through WSL: run .fox/test-e2e installer/tests/fox220_transparent_icon.rs in a normal WSL terminal, outside the sandbox")]
 fn installer_and_uninstaller_have_the_transparent_app_icon_fox220_ac6() {
     let folder = Folder::new();
     // The real app: the installer may take the icon from it.

@@ -25,7 +25,7 @@ fn files_with(installed: &Tree, words: &[&str]) -> Vec<String> {
 }
 
 #[test]
-#[cfg_attr(not(windows_reachable), ignore = "needs WSL on Windows")]
+#[cfg_attr(not(windows_reachable), ignore = "needs Windows through WSL: run .fox/test-e2e installer/tests/fox253_licences.rs in a normal WSL terminal, outside the sandbox")]
 fn licences_come_and_go_with_the_program_fox253_ac12() {
     let lab = Lab::new();
     lab.rebuild_ok("-BuildOnly");

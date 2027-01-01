@@ -166,7 +166,7 @@ fn assert_no_frame(look: &Look, when: &str) {
 }
 
 #[test]
-#[cfg_attr(not(windows_reachable), ignore = "needs WSL on Windows")]
+#[cfg_attr(not(windows_reachable), ignore = "needs Windows through WSL: run .fox/test-e2e installer/tests/fox208_overlay.rs in a normal WSL terminal, outside the sandbox")]
 fn the_window_has_no_frame_fox208_ac1() {
     let probe = Probe::start();
     assert_no_frame(&probe.look_until(Look::has_no_frame), "at start");
@@ -180,7 +180,7 @@ fn the_window_has_no_frame_fox208_ac1() {
 }
 
 #[test]
-#[cfg_attr(not(windows_reachable), ignore = "needs WSL on Windows")]
+#[cfg_attr(not(windows_reachable), ignore = "needs Windows through WSL: run .fox/test-e2e installer/tests/fox208_overlay.rs in a normal WSL terminal, outside the sandbox")]
 fn clicks_pass_through_only_while_it_is_on_fox208_ac2() {
     let probe = Probe::start();
     let start = probe.look_until(|look| look.has(WS_EX_TOPMOST) && !look.has(WS_EX_TRANSPARENT));

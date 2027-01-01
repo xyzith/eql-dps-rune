@@ -91,7 +91,9 @@ Windows 的 socket 是 named pipe：`\\.\pipe\eql-dps`。只要看畫面長怎�
 - `eql-dps.exe` 被鎖住時，安裝檔重試約 10 秒，仍寫不進就中止（結束碼 2），舊的 exe 不變。中止的原因會寫到標準輸出（UTF-16），`rebuild.ps1` 靠它說明為什麼失敗，因為 `/S` 安裝時不顯示任何訊息。
 - 含中文的 `rebuild.ps1` 要保留 UTF-8 BOM，不然 Windows PowerShell 會讀錯。
 
-`installer/tests/` 從 WSL 叫 Windows 真的編、真的裝，用測試專用的產品名稱，結束後清掉，不碰已經裝好的 EQL DPS。沒有 Windows 的機器（例如 Agent）上會標成略過。
+`installer/tests/` 從 WSL 叫 Windows 真的編、真的裝，用測試專用的產品名稱，結束後清掉，不碰已經裝好的 EQL DPS。叫不動 Windows 的地方會標成略過，並寫出要在哪裡跑什麼指令：沒有 `powershell.exe` 的機器（例如 Agent），以及沒有 WSL 通道（`/run/WSL`）的工單沙箱，每日測試也在沙箱裡。每次執行都重新判斷。通道在、但呼叫失敗或逾時，算失敗。
+
+要真的跑，在 NAVI 的一般 WSL 終端機（沙箱外）、同一個 worktree 裡跑 `.fox/test-e2e installer/tests/<檔案>.rs`。新的測試照現有的寫 `#[cfg_attr(not(windows_reachable), ignore = "…")]`，原因裡的檔名換成自己的。
 
 `fox208_overlay.rs` 也在這裡：它用 Windows 的 cargo 編 `app/examples/overlay_probe.rs`，從 PowerShell 量真的視窗（邊框、穿透樣式）。要量真視窗的測試照它寫。編譯快取留在 Windows 的 `%TEMP%\eql-dps-fox208-target`，可以刪，下次重編約四分鐘。
 
@@ -117,3 +119,4 @@ Windows 專用的程式可以在 Linux 上做型別檢查：`rustup target add x
 - `.fox/test-unit` 跑整個 workspace 的 `cargo test`，但排除 `eql-installer`，安裝檔測試只在 `test-e2e` 跑；`.fox/test-e2e` 只跑整合測試檔（`crates/*/tests/*.rs`、`plugins/*/tests/*.rs`、`app/tests/*.rs`、`installer/tests/*.rs`），其中 `installer/tests/` 一次只跑一個測試（`--test-threads=1`），因為它們都在同一個 Windows 上編譯、安裝和關 app。兩支都經過 `.fox/cargo-tap` 轉成 TAP。
 - 工單的驗收標準寫在測試函式名稱裡，用 `fox<N>_ac<M>`（例如 `fn toggle_persists_fox42_ac1()`），`cargo-tap` 會把它轉成 `[FOX-42 AC1]`。
 - 新的 e2e 測試一律開新檔 `fox<N>_<主題>.rs`，放在它測的那個 crate 的 `tests/`：畫面放 `app/tests/`，戰鬥放 `crates/eql-core/tests/`，讀檔放 `crates/eql-log/tests/`，聊天放 `plugins/eql-chat/tests/`，安裝檔和要量 Windows 真視窗的放 `installer/tests/`。不要加進已經有的測試檔。不需要畫面的測試不要放 `app/`，免得要先編 Rune。
+- 驗收條件需要 Windows 時（`installer/tests/` 的測試），工單 session 在沙箱裡只會看到略過，略過不算通過。先做完其他所有事並 commit，交件前用 blocker 給 owner 要跑的完整指令（`cd <worktree> && .fox/test-e2e installer/tests/<檔案>.rs`），等 owner 在沙箱外跑完、貼回輸出。有失敗就由同一個 session 修，再請 owner 跑一次。

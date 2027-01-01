@@ -24,7 +24,7 @@ fn installed_exe(lab: &Lab) -> Vec<u8> {
 }
 
 #[test]
-#[cfg_attr(not(windows_reachable), ignore = "needs WSL on Windows")]
+#[cfg_attr(not(windows_reachable), ignore = "needs Windows through WSL: run .fox/test-e2e installer/tests/fox257_exe_in_use.rs in a normal WSL terminal, outside the sandbox")]
 fn an_exe_in_use_for_3_seconds_does_not_fail_the_update_fox257_ac1() {
     let lab = Lab::new();
     let app = old_app_running(&lab);
@@ -36,7 +36,7 @@ fn an_exe_in_use_for_3_seconds_does_not_fail_the_update_fox257_ac1() {
 }
 
 #[test]
-#[cfg_attr(not(windows_reachable), ignore = "needs WSL on Windows")]
+#[cfg_attr(not(windows_reachable), ignore = "needs Windows through WSL: run .fox/test-e2e installer/tests/fox257_exe_in_use.rs in a normal WSL terminal, outside the sandbox")]
 fn an_exe_in_use_all_the_time_fails_the_update_after_10_seconds_and_says_why_fox257_ac2() {
     let lab = Lab::new();
     let app = old_app_running(&lab);

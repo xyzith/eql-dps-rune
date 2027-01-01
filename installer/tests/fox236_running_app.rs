@@ -26,7 +26,7 @@ fn kill(pid: u32) {
 }
 
 #[test]
-#[cfg_attr(not(windows_reachable), ignore = "needs WSL on Windows")]
+#[cfg_attr(not(windows_reachable), ignore = "needs Windows through WSL: run .fox/test-e2e installer/tests/fox236_running_app.rs in a normal WSL terminal, outside the sandbox")]
 fn an_app_whose_path_is_unreadable_at_first_is_running_fox236_ac1() {
     let (lab, pid) = lab_with_running_app();
     let hidden = HiddenPath::new(pid);
@@ -44,7 +44,7 @@ fn an_app_whose_path_is_unreadable_at_first_is_running_fox236_ac1() {
 }
 
 #[test]
-#[cfg_attr(not(windows_reachable), ignore = "needs WSL on Windows")]
+#[cfg_attr(not(windows_reachable), ignore = "needs Windows through WSL: run .fox/test-e2e installer/tests/fox236_running_app.rs in a normal WSL terminal, outside the sandbox")]
 fn an_app_whose_path_stays_unreadable_is_running_fox236_ac1() {
     let (lab, pid) = lab_with_running_app();
     let _hidden = HiddenPath::new(pid);
@@ -53,7 +53,7 @@ fn an_app_whose_path_stays_unreadable_is_running_fox236_ac1() {
 }
 
 #[test]
-#[cfg_attr(not(windows_reachable), ignore = "needs WSL on Windows")]
+#[cfg_attr(not(windows_reachable), ignore = "needs Windows through WSL: run .fox/test-e2e installer/tests/fox236_running_app.rs in a normal WSL terminal, outside the sandbox")]
 fn a_closed_app_is_reported_as_ended_fox236_ac2() {
     let (lab, pid) = lab_with_running_app();
     kill(pid);
@@ -64,7 +64,7 @@ fn a_closed_app_is_reported_as_ended_fox236_ac2() {
 }
 
 #[test]
-#[cfg_attr(not(windows_reachable), ignore = "needs WSL on Windows")]
+#[cfg_attr(not(windows_reachable), ignore = "needs Windows through WSL: run .fox/test-e2e installer/tests/fox236_running_app.rs in a normal WSL terminal, outside the sandbox")]
 fn a_new_app_from_the_same_folder_is_not_the_old_one_fox236_ac2() {
     let (lab, old_pid) = lab_with_running_app();
     kill(old_pid);
@@ -78,7 +78,7 @@ fn a_new_app_from_the_same_folder_is_not_the_old_one_fox236_ac2() {
 }
 
 #[test]
-#[cfg_attr(not(windows_reachable), ignore = "needs WSL on Windows")]
+#[cfg_attr(not(windows_reachable), ignore = "needs Windows through WSL: run .fox/test-e2e installer/tests/fox236_running_app.rs in a normal WSL terminal, outside the sandbox")]
 fn the_fake_app_outlives_the_longest_test_fox236_ac3() {
     // The built apps really sleep for APP_LIFE: `ldc.i4 <ms>; call` in their code.
     let mut sleep = vec![0x20];
