@@ -72,6 +72,7 @@ fn the_switch_empties_the_log_and_is_remembered_fox253_ac2() {
 
     click(&mut rt, SWITCH);
     assert!(is_on(&rt), "on after a click");
+    bench.append("Rowan", &[at(10, "You say, 'here'.")]);
     wait_until(&mut rt, "the log to be emptied", |_| size(&bench) == 0);
     follows(&mut rt, &bench, 20, "a bat");
 

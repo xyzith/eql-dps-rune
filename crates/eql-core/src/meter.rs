@@ -471,7 +471,7 @@ mod tests {
 
     #[test]
     fn truncate_keeps_the_fight_and_a_repeat_without_a_line_stops() {
-        let path = std::env::temp_dir().join(format!("eql-dps-keep-{}.txt", std::process::id()));
+        let path = std::env::temp_dir().join(format!("eqlog_keep_{}.txt", std::process::id()));
         let _ = std::fs::remove_file(&path);
         std::fs::write(
             &path,

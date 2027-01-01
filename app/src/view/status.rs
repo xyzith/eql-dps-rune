@@ -62,7 +62,7 @@ fn following(state: &State, k: &Kit) -> El {
 
 fn clear_log(state: &State, k: &Kit) -> El {
     toggle(k, "自動清 log", state.clear_log)
-        .help("log 超過 50 MB 就整個清空，舊紀錄救不回來")
+        .help("只清遊戲正在寫的 log：超過 50 MB 時，遊戲一寫新的一行就整個清空，舊紀錄救不回來")
         .on_press(State::toggle_clear_log)
         .build(k)
         .key("clear-log")

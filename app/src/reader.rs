@@ -141,7 +141,7 @@ struct Worker {
 
 impl Worker {
     fn run(mut self, inbox: Receiver<Job>) {
-        // Before the first read, which is what empties a log.
+        // Before the first read: reading a new line is what empties a log.
         lock(&self.shared.meter).set_auto_clear(self.settings.clear_log());
         self.open_remembered();
         self.finish(0);

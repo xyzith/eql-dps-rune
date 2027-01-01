@@ -79,7 +79,7 @@ pub struct State {
     pub look: Look,
     pub on_top: OnTop,
     pub click_through: ClickThrough,
-    /// Whether a log past 50 MB is emptied. Off by default.
+    /// Whether a log past 50 MB is emptied once the game writes to it. Off by default.
     pub clear_log: bool,
     pub snap: UiSnap,
     pub logs: Logs,
@@ -318,8 +318,7 @@ impl State {
         });
     }
 
-    /// Takes only the game's own logs: the reader empties a log that grew too big, so any other text
-    /// file must never get there.
+    /// Takes only the game's own logs.
     fn choose_file(&mut self, path: PathBuf) {
         if character_from_path(&path).is_some() {
             self.pin_log(path);

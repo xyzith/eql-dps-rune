@@ -2,6 +2,8 @@ use std::fs::{File, OpenOptions};
 use std::io::{Read, Seek, SeekFrom};
 use std::path::PathBuf;
 
+use crate::logs::character_from_path;
+
 pub const SCAN_BYTES: u64 = 8 * 1024 * 1024;
 pub const CLEAR_BYTES: u64 = 50 * 1024 * 1024;
 
@@ -29,9 +31,10 @@ impl Tail {
         Self::with_limits(path, CLEAR_BYTES, SCAN_BYTES)
     }
 
-    /// Whether `poll` empties the file once it is past the limit.
+    /// Whether `poll` empties the file once it is past the limit and a new line came in. No effect
+    /// on a file that is not a character log.
     pub fn set_auto_clear(&mut self, on: bool) {
-        self.auto_clear_enabled = on;
+        self.auto_clear_enabled = on && character_from_path(&self.path).is_some();
         self.auto_clear_stopped = false;
         self.armed_runaway = false;
     }
@@ -147,9 +150,12 @@ impl Tail {
         if !(self.auto_clear_enabled && len > self.clear_at) {
             return Ok(());
         }
-        if self.armed_runaway && !complete_line {
-            self.auto_clear_enabled = false;
-            self.auto_clear_stopped = true;
+        // Nothing new: this may be a backup, which the game no longer writes to.
+        if !complete_line {
+            if self.armed_runaway {
+                self.auto_clear_enabled = false;
+                self.auto_clear_stopped = true;
+            }
             return Ok(());
         }
         let file = OpenOptions::new().write(true).open(&self.path)?;
@@ -174,6 +180,11 @@ mod tests {
         let mut path = std::env::temp_dir();
         path.push(format!("eql-log-{name}-{}", std::process::id()));
         path
+    }
+
+    /// Named like a character log, the only kind that may be emptied.
+    fn temp_log(name: &str) -> std::path::PathBuf {
+        std::env::temp_dir().join(format!("eqlog_{name}_{}.txt", std::process::id()))
     }
 
     #[test]
@@ -272,7 +283,7 @@ mod tests {
 
     #[test]
     fn over_the_limit_truncates_and_a_repeat_without_a_line_stops() {
-        let path = temp_path("clear");
+        let path = temp_log("clear");
         let _ = std::fs::remove_file(&path);
         let mut file = std::fs::File::create(&path).unwrap();
         writeln!(file, "[Mon Oct 26 00:00:00 2026] Brakka hits a bat for 1 points of damage.").unwrap();
@@ -295,7 +306,7 @@ mod tests {
 
     #[test]
     fn past_fifty_mebibytes_only_a_tail_told_to_clear_truncates() {
-        let path = temp_path("fifty");
+        let path = temp_log("fifty");
         let _ = std::fs::remove_file(&path);
         let mut file = std::fs::File::create(&path).unwrap();
         writeln!(file, "[Mon Oct 26 00:00:00 2026] Brakka hits a bat for 1 points of damage.").unwrap();
@@ -306,6 +317,9 @@ mod tests {
         assert_eq!(polled.lines.len(), 1);
         assert_eq!(std::fs::metadata(&path).unwrap().len(), len);
         tail.set_auto_clear(true);
+        tail.poll().unwrap();
+        assert_eq!(std::fs::metadata(&path).unwrap().len(), len, "no new line yet");
+        writeln!(file).unwrap();
         tail.poll().unwrap();
         assert_eq!(std::fs::metadata(&path).unwrap().len(), 0);
         let _ = std::fs::remove_file(&path);

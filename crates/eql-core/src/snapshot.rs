@@ -24,7 +24,7 @@ pub struct UiSnap {
     pub mote_ranks: Vec<MoteRank>,
     /// Fragment stacks this visit, same rank order. Not mixed into `mote_ranks`.
     pub fragment_ranks: Vec<MoteRank>,
-    /// Zones that have a fight this session. The current one is first when it fought.
+    /// The current zone first, then the others that have a fight this session.
     pub zones: Vec<ZoneStat>,
 }
 
@@ -256,7 +256,7 @@ fn zones_of(session: &Session) -> Vec<ZoneStat> {
     let current = session.zone().unwrap_or("");
     let several = session.several_characters();
     let mut rows = session.zone_stays();
-    rows.retain(|(name, _, _)| fought.contains(name.as_str()));
+    rows.retain(|(name, _, _)| name == current || fought.contains(name.as_str()));
     rows.sort_by(|a, b| {
         let a_here = a.0 == current;
         let b_here = b.0 == current;
@@ -486,7 +486,7 @@ mod tests {
     }
 
     #[test]
-    fn the_same_printed_zone_adds_stays_and_a_zone_with_no_fight_is_left_out() {
+    fn the_same_printed_zone_adds_stays_and_a_left_zone_with_no_fight_is_left_out() {
         let mut session = Session::new("Rowan");
         session.push_line(&line(0, "You have entered The Plane of Hate."));
         session.push_line(&line(1, "Rowan hits a bat for 10 points of damage."));
@@ -496,18 +496,20 @@ mod tests {
         session.push_line(&line(21, "Rowan hits a wolf for 6 points of damage."));
         session.push_line(&line(30, "You have entered The Arena."));
         session.push_line(&line(35, "You say, 'here'."));
+        session.push_line(&line(40, "You have entered East Freeport."));
         let snap = view(&session, &[], None);
-        assert_eq!(snap.zones.len(), 2);
-        assert_eq!(snap.zones[0].name, "The Plane of Hate");
-        assert_eq!(snap.zones[0].stay, 20);
-        assert_eq!(snap.zones[1].name, "The Plane of Sky");
-        assert_eq!(snap.zones[1].stay, 10);
+        assert_eq!(snap.zones.len(), 3);
+        assert_eq!(snap.zones[0].name, "East Freeport", "the current zone, without a fight");
+        assert_eq!(snap.zones[1].name, "The Plane of Hate");
+        assert_eq!(snap.zones[1].stay, 20);
+        assert_eq!(snap.zones[2].name, "The Plane of Sky");
+        assert_eq!(snap.zones[2].stay, 10);
         assert_eq!(snap.fights.iter().filter(|fight| fight.zone == "The Plane of Hate").count(), 2);
         assert!(snap.fights.iter().all(|fight| fight.zone != "The Arena"));
     }
 
     #[test]
-    fn each_fought_zone_keeps_its_motes_and_a_zone_with_no_fight_is_left_out() {
+    fn each_fought_zone_keeps_its_motes_and_a_left_zone_with_no_fight_is_left_out() {
         let mut session = Session::new("Rowan");
         session.push_line(&line(0, "You have entered East Freeport."));
         session.push_line(&line(1, "Rowan hits a rat for 4 points of damage."));
@@ -537,16 +539,17 @@ mod tests {
         let snap = view(&session, &[], None);
         assert_eq!(snap.mote_points, 0);
         assert!(snap.mote_ranks.is_empty());
-        assert_eq!(snap.zones.len(), 2);
-        assert_eq!(snap.zones[0].name, "The Plane of Hate");
-        assert_eq!(snap.zones[0].mote_points, 16 + 32 + 16);
-        assert_eq!(rank_count(&snap.zones[0].mote_ranks, "Major"), 2);
-        assert_eq!(rank_count(&snap.zones[0].fragment_ranks, "Major"), 1);
-        assert!(snap.zones[0].mote_ranks.iter().all(|rank| rank.name != "Greater"));
-        assert_eq!(snap.zones[1].name, "East Freeport");
-        assert_eq!(snap.zones[1].mote_points, 0);
-        assert!(snap.zones[1].mote_ranks.is_empty());
-        assert!(snap.zones.iter().all(|zone| zone.name != "The Plane of Sky" && zone.name != "The Arena"));
+        assert_eq!(snap.zones.len(), 3);
+        assert_eq!(snap.zones[0].name, "The Arena", "the current zone, without a fight");
+        assert_eq!(snap.zones[1].name, "The Plane of Hate");
+        assert_eq!(snap.zones[1].mote_points, 16 + 32 + 16);
+        assert_eq!(rank_count(&snap.zones[1].mote_ranks, "Major"), 2);
+        assert_eq!(rank_count(&snap.zones[1].fragment_ranks, "Major"), 1);
+        assert!(snap.zones[1].mote_ranks.iter().all(|rank| rank.name != "Greater"));
+        assert_eq!(snap.zones[2].name, "East Freeport");
+        assert_eq!(snap.zones[2].mote_points, 0);
+        assert!(snap.zones[2].mote_ranks.is_empty());
+        assert!(snap.zones.iter().all(|zone| zone.name != "The Plane of Sky"));
     }
 
     #[test]

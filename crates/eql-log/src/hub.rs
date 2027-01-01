@@ -53,7 +53,8 @@ impl Hub {
         Self { tail: None, log_path: String::new(), follow: Follow::Missing, last_growth_ms: None, anchor: false, auto_clear: false }
     }
 
-    /// Whether a log past `CLEAR_BYTES` is emptied. Off unless the user asks for it; kept for later logs.
+    /// Whether a log past `CLEAR_BYTES` is emptied once the game writes to it. Off unless the
+    /// user asks for it; kept for later logs.
     pub fn set_auto_clear(&mut self, on: bool) {
         self.auto_clear = on;
         if let Some(tail) = &mut self.tail {
@@ -185,20 +186,23 @@ mod tests {
     #[test]
     fn a_big_log_is_emptied_only_when_asked_also_the_next_one() {
         let big = |name: &str| {
-            let path = std::env::temp_dir().join(format!("eql-log-hub-{name}-{}", std::process::id()));
+            let path = std::env::temp_dir().join(format!("eqlog_{name}_{}.txt", std::process::id()));
             std::fs::File::create(&path).unwrap().set_len(crate::tail::CLEAR_BYTES + 1).unwrap();
             path
         };
         let len = |path: &Path| std::fs::metadata(path).unwrap().len();
+        let new_line = |path: &Path| writeln!(std::fs::OpenOptions::new().append(true).open(path).unwrap()).unwrap();
         let (first, second) = (big("big-1"), big("big-2"));
         let mut hub = Hub::empty();
         hub.open_path(first.clone(), &mut []).unwrap();
         hub.poll(0, &mut []);
         assert_eq!(len(&first), crate::tail::CLEAR_BYTES + 1);
         hub.set_auto_clear(true);
+        new_line(&first);
         hub.poll(1000, &mut []);
         assert_eq!(len(&first), 0);
         hub.open_path(second.clone(), &mut []).unwrap();
+        new_line(&second);
         hub.poll(2000, &mut []);
         assert_eq!(len(&second), 0);
         let _ = (std::fs::remove_file(&first), std::fs::remove_file(&second));

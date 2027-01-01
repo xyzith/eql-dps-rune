@@ -31,7 +31,7 @@ EverQuest Legends 的傷害統計（Rune 視窗 + Rust 核心）。只出 Window
 
 - `log-path.txt`：正在看的 log。
 - `always-on-top.txt`：最上層，`1` 或 `0`。
-- `clear-log.txt`：log 超過 50 MB 時要不要清空，`1` 才清；沒有這個檔就不清。
+- `clear-log.txt`：遊戲正在寫的 log 超過 50 MB 時要不要清空，`1` 才清；沒有這個檔就不清。
 - `look.json`：只放外觀，也就是背景不透明度、整個畫面的大小（`zoom`，80 到 200，預設 120）、欄寬、欄位開關，以及個人欄展開了哪些傷害類別（`open_categories`，存類別名稱，例如 `近戰`；寵物的另外算，不分哪一隻都存成 `寵物 近戰`；預設全部收合）。
 - `chat-engine.txt`：使用者自己寫的翻譯伺服器設定，app 只讀不寫。格式見 `plugins/eql-chat/src/engine.rs`。
 
@@ -45,7 +45,7 @@ EverQuest Legends 的傷害統計（Rune 視窗 + Rust 核心）。只出 Window
 - 不把聊天送到這台電腦以外的地方，也不接雲端翻譯 API。唯一的對外連線是 `plugins/eql-chat/src/model.rs` 從 `https://huggingface.co/` 下載寫死的模型檔（網址釘在 commit，核對大小和 sha256），不要加別的。
 - `fight.rs`、`parse.rs`、`scan.rs`，以及 eql-log 的 `time.rs`、`hub.rs`、`tail.rs`，不用 `SystemTime` 或 `Instant`，時間一律取行首。
 - 一次只跟一個角色 log（`eqlog_<角色>_<伺服器>.txt`），不合併多個來源：`Hub` 只有一個 `Tail`，`is_you` 也只認一個角色。
-- 不改 `eql_log::tail::SCAN_BYTES`（8MB）和 `CLEAR_BYTES`（50MB）。清空 log 預設關閉，只有使用者自己打開才清。
+- 不改 `eql_log::tail::SCAN_BYTES`（8MB）和 `CLEAR_BYTES`（50MB）。清空 log 預設關閉，只有使用者自己打開才清；打開後也只清檔名是角色 log、而且開檔後讀到新的一行的檔，備份和其他檔案不清。
 - 不從召喚法術猜寵物是誰的：寵物對主人說話、回答 `/pet leader`、名字帶主人（`Mirel`s warder`），或自己施放的魅惑生效，才算主人的；其他名字各算各的。
 
 - 視窗要同時是無邊框和透明，而且不要用 `App::titlebar`，也不要設 `undecorated_shadow`：這樣 Windows 才不會畫邊框、陰影和圓角。
