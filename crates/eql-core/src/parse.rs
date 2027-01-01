@@ -150,8 +150,14 @@ fn reflexive(target: &str) -> bool {
 }
 
 fn any_message(message: &str) -> Option<Raw> {
-    master(message)
-        .or_else(|| group(message))
+    // A pet's shout is speech too, so it is read first.
+    if let Some(raw) = master(message) {
+        return Some(raw);
+    }
+    if speech(message) {
+        return None;
+    }
+    group(message)
         .or_else(|| zone(message))
         .or_else(|| instance(message))
         .or_else(|| loot(message))
@@ -164,6 +170,12 @@ fn any_message(message: &str) -> Option<Raw> {
         .or_else(|| ds(message))
         .or_else(|| melee(message))
         .or_else(|| attempt(message))
+}
+
+/// `Mirel tells the group, '…'`, `You say, '…'`: every spoken line opens its text with `, '`, and no other
+/// line read here has that. What is quoted did not happen now.
+fn speech(message: &str) -> bool {
+    message.contains(", '")
 }
 
 fn master(message: &str) -> Option<Raw> {
@@ -518,7 +530,7 @@ fn dot(message: &str) -> Option<Raw> {
             ability: Some(text(&caps["spell"])),
         });
     }
-    let by = regex_of!(r"(?i)^(?P<target>.+?) has taken (?P<amount>\d+) damage from (?P<spell>.+?) by (?P<attacker>.+?)(?:[.!](?:\s*\([^)]*\))?)?\s*$");
+    let by = regex_of!(r"(?i)^(?P<target>.+?) (?:has|have) taken (?P<amount>\d+) damage from (?P<spell>.+?) by (?P<attacker>.+?)(?:[.!](?:\s*\([^)]*\))?)?\s*$");
     let caps = by.captures(message)?;
     Some(Raw::Damage {
         attacker: text(&caps["attacker"]),
@@ -636,6 +648,48 @@ mod tests {
         assert_eq!(possessive_owner("Mirel's pet").as_deref(), Some("Mirel"));
         assert_eq!(possessive_owner("a sarcophagus sentry pet"), None);
         assert_eq!(possessive_owner("Lord Bob`s pet"), None);
+    }
+
+    #[test]
+    fn a_mobs_dot_on_you_is_damage_you_take() {
+        let raw = parse_message("You have taken 45 damage from Poison by a snake.").unwrap();
+        assert_eq!(
+            raw,
+            Raw::Damage {
+                attacker: "a snake".into(),
+                target: "You".into(),
+                amount: 45,
+                category: Category::Dot,
+                ability: Some("Poison".into()),
+            }
+        );
+    }
+
+    #[test]
+    fn combat_text_quoted_in_chat_is_nothing_but_a_pet_shout_still_counts() {
+        for speaker in [
+            "Mirel tells the group",
+            "Mirel tells the guild",
+            "Mirel says",
+            "Mirel tells General:1",
+            "Mirel tells you",
+            "You tell your party",
+            "You say to your guild",
+            "You say",
+            "You told Mirel",
+        ] {
+            for quoted in [
+                "a bat has taken 500 damage from your Snare.",
+                "You have taken 500 damage from Poison by a bat.",
+                "Nagafen hits Koner for 900 points of fire damage by Lava Breath.",
+                "a bat tries to bite YOU, but misses!",
+            ] {
+                let line = format!("{speaker}, '{quoted}'");
+                assert_eq!(parse_message(&line), None, "{line}");
+            }
+        }
+        let shout = parse_message("Zartik told you, 'Attacking a bat Master.'").unwrap();
+        assert_eq!(shout, Raw::Master { pet: "Zartik".into() });
     }
 
     #[test]
